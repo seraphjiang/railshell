@@ -29,18 +29,67 @@ for (const scheme of ["dark", "light"]) {
   await page.waitForTimeout(400);
   ok(await page.locator(".rs-rail button").count() === 4, `${scheme}: 4 rail views (chat first)`);
   // top-level chat (opt-in extension) is the home page
-  ok(await page.locator(".rs-mainview:not([hidden]) .rs-chat.main").count() === 1, `${scheme}: chat opens in the main area`);
-  await page.click(".rs-mainview:not([hidden]) .rs-chat-in");
-  await page.keyboard.type("hi there"); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
-  ok(await page.locator(".rs-mainview:not([hidden]) .rs-chat-think").isVisible(), `${scheme}: chat shows Thinking`);
+  const M = ".rs-mainview:not([hidden])";
+  ok(await page.locator(`${M} .rs-chat.main`).count() === 1, `${scheme}: chat opens in the main area`);
+  ok(await page.locator(`${M} .rs-chat-ag`).count() === 3, `${scheme}: three agents shown`);
+  await page.click(`${M} .rs-chat-in`);
+  await page.keyboard.type("hi there"); await page.keyboard.press("Enter"); await page.waitForTimeout(250);
+  ok(await page.locator(`${M} .rs-chat-turn .rs-chat-dots`).count() === 1, `${scheme}: thinking animation`);
+  ok(await page.locator(`${M} .rs-chat-go.stop`).count() === 1, `${scheme}: send turns into stop`);
+  await page.keyboard.type("second one"); await page.keyboard.press("Enter"); await page.waitForTimeout(100);
+  ok(await page.locator(`${M} .rs-chat-m.user.queued`).count() === 1, `${scheme}: message sent while busy is queued`);
+  await page.waitForSelector(`${M} .rs-chat-ask .yes`, {timeout: 5000});
   if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-chat.png")});
-  await page.waitForTimeout(1800);
-  ok((await page.locator(".rs-mainview:not([hidden]) .rs-chat-m.bot").innerText()).includes("You said"), `${scheme}: chat streams reply`);
+  ok(await page.locator(`${M} .rs-chat-ag.busy`).count() === 1, `${scheme}: busy agent marked`);
+  await page.click(`${M} .rs-chat-ask .yes`);
+  await page.waitForSelector(`${M} .rs-chat-ask .yes`, {timeout: 6000});   // queued message runs and asks again
+  ok((await page.locator(`${M} .rs-chat-ans`).first().innerText()).includes("planner here"), `${scheme}: streamed answer after approval`);
+  ok(await page.locator(`${M} .rs-chat-m.user.queued`).count() === 0, `${scheme}: queue drains`);
+  await page.click(`${M} .rs-chat-ask button:not(.yes)`); await page.waitForTimeout(400);
+  ok((await page.locator(`${M} .rs-cb.step .st.fail`).count()) >= 1, `${scheme}: reject marks step failed`);
+  // collapsible blocks: thinking closes when done; several can be open
+  const th = page.locator(`${M} .rs-cb.think`);
+  ok(!(await th.first().evaluate(d => d.open)) && (await th.first().innerText()).includes("Thought for"), `${scheme}: thinking collapses when done`);
+  await th.nth(0).locator("summary").click(); await th.nth(1).locator("summary").click();
+  ok(await page.locator(`${M} details.rs-cb[open]`).count() >= 2, `${scheme}: many blocks open at once`);
+  // paste: long text -> placeholder token; huge text -> .txt file
+  await page.click(`${M} .rs-chat-in`);
+  const paste = t => page.evaluate(([sel, t]) => { const dt = new DataTransfer(); dt.setData("text/plain", t);
+    document.querySelector(sel + " .rs-chat-in").dispatchEvent(new ClipboardEvent("paste", {clipboardData: dt, bubbles: true, cancelable: true})); }, [M, t]);
+  await paste(Array.from({length: 40}, (_, i) => "line " + i).join("\n"));
+  ok(/\[Pasted text #1 \+40 lines\]/.test(await page.locator(`${M} .rs-chat-in`).inputValue()), `${scheme}: long paste becomes a placeholder`);
+  await paste("x".repeat(120000)); await page.waitForTimeout(100);
+  ok((await page.locator(`${M} .rs-chat-att .rs-chip`).innerText()).includes("pasted-2.txt"), `${scheme}: huge paste becomes a file`);
+  // upload: image chip, 50 MB limit
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await page.setInputFiles(`${M} input[type=file]`, {name: "shot.png", mimeType: "image/png", buffer: png});
+  ok(await page.locator(`${M} .rs-chat-att img`).count() === 1, `${scheme}: image attachment shows a thumbnail`);
+  await page.evaluate(sel => { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(51 * 1048576)], "big.bin"));
+    document.querySelector(sel + " .rs-chat-box").dispatchEvent(new DragEvent("drop", {dataTransfer: dt, bubbles: true, cancelable: true})); }, M);
+  ok((await page.locator(`${M} .rs-chat-err`).innerText()).includes("limit is 50.0 MB"), `${scheme}: file over 50 MB refused`);
+  await page.waitForTimeout(800);
+  // trust level + other agent: no approval needed, answer from coder
+  await page.click(`${M} [data-c="trust"]`);
+  ok((await page.locator(`${M} [data-c="trust"]`).innerText()).includes("Trust"), `${scheme}: trust level changes`);
+  await page.click(`${M} [data-agent="coder"]`);
+  await page.click(`${M} .rs-chat-go`); await page.waitForTimeout(2500);
+  const last = page.locator(`${M} .rs-chat-turn`).last();
+  ok((await last.locator(".rs-chat-who b").innerText()) === "coder" && (await last.locator(".rs-chat-ans").innerText()).includes("2 attachment"), `${scheme}: coder answers with attachments, no approval`);
+  ok((await page.locator(`${M} .rs-chat-m.user`).last().innerText()).includes("[Pasted text #1 +40 lines]"), `${scheme}: sent message keeps the placeholder`);
+  // goal loop
+  await page.click(`${M} [data-c="goal"]`);
+  await page.fill(`${M} [data-g="desc"]`, "finish the tasks"); await page.fill(`${M} [data-g="every"]`, "5"); await page.fill(`${M} [data-g="max"]`, "3");
+  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-chat-goal.png")});
+  await page.click(`${M} [data-g="start"]`); await page.waitForTimeout(300);
+  ok(await page.locator(`${M} .rs-chat-goalbar`).isVisible() && await page.locator(`${M} .rs-chat-m.user.goal`).count() === 1, `${scheme}: goal starts and sends cycle 1`);
+  await page.click(`${M} [data-c="goalstop"]`);
+  ok(await page.locator(`${M} .rs-chat-goalbar`).isHidden(), `${scheme}: goal stops`);
+  await page.waitForTimeout(1500);
   ok((await page.locator('.rs-list [data-chat]').allInnerTexts()).some(x => x.includes("hi there")), `${scheme}: chat listed by first message`);
   await page.click('.rs-list [data-chat="new"]'); await page.waitForTimeout(150);
-  ok(await page.locator(".rs-mainview:not([hidden]) .rs-chat-empty").count() === 1, `${scheme}: new chat is empty`);
+  ok(await page.locator(`${M} .rs-chat-empty`).count() === 1, `${scheme}: new chat is empty`);
   await page.click('.rs-list [data-chat]:has-text("hi there")'); await page.waitForTimeout(150);
-  ok((await page.locator(".rs-mainview:not([hidden]) .rs-chat-m.user").innerText()) === "hi there", `${scheme}: switch back keeps history`);
+  ok((await page.locator(`${M} .rs-chat-m.user`).first().innerText()) === "hi there", `${scheme}: switch back keeps history`);
   // back to an embedded page
   await page.click('[data-view="apps"]'); await page.click('[data-app="0"]'); await page.waitForTimeout(500);
   ok((await page.locator(".rs-marks i").count()) >= 3, `${scheme}: section marks on same-origin page`);

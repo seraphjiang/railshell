@@ -62,15 +62,36 @@ const mockTerminal = {  // a tiny fake shell, so the tab shows something
     };
   },
 };
-// opt-in chat extension with a mock streaming backend
+// opt-in chat extension with a mock backend: thinking, tool steps with approval, attachments, streaming, goals
+const sleep = (ms, signal) => new Promise((res, rej) => { const t = setTimeout(res, ms);
+  signal.addEventListener("abort", () => { clearTimeout(t); rej(new DOMException("stopped", "AbortError")); }, {once: true}); });
+async function mockAgent(speed, text, o) {
+  const {signal, onThink, onStep, approve, onToken, attachments, trust, agent, goal} = o;
+  for (const w of `The user asks: "${text.slice(0, 80)}". Plan: read the inputs, check the workspace, then answer briefly.`.split(" ")) { onThink(w + " "); await sleep(35 * speed, signal); }
+  if (attachments.length) {
+    onStep({id: "read", title: `Read ${attachments.length} attachment${attachments.length > 1 ? "s" : ""}`, status: "run"}); await sleep(500, signal);
+    onStep({id: "read", status: "ok", detail: attachments.map(a => `${a.kind}  ${a.name}  ${a.size} bytes`).join("\n")});
+  }
+  onStep({id: "ls", title: "run_command: ls -la ~/project", status: "run"});
+  if (!(await approve({id: "ls"}))) { onStep({id: "ls", status: "fail", detail: "Rejected by the user."}); onToken("OK, I skipped the command."); return; }
+  await sleep(600 * speed, signal);
+  onStep({id: "ls", status: "ok", detail: "README.md\napp.py\nconfig.json\nsite/"});
+  const reply = goal
+    ? (goal.cycle >= 3 ? `Cycle ${goal.cycle}: all tasks are done. Goal met, stopping the loop.` : `Cycle ${goal.cycle}: did one step toward the goal. ${3 - goal.cycle} to go.`)
+    : `${agent} here (trust: ${trust}). I looked at the project: 3 files and a site folder.${attachments.length ? ` I also read ${attachments.length} attachment(s).` : ""} This is a mock; plug your model into send().`;
+  for (const w of reply.split(" ")) { onToken(w + " "); await sleep(30 * speed, signal); }
+  if (goal && goal.cycle >= 3) goal.stop();
+}
 RailShell.enableChat({
-  place: "main", title: "Chat", storageKey: "railshell-demo-chat", placeholder: "Message the demo bot… (/command · @file)",
-  tips: ["Hide distractions with Focus mode (Ctrl+.)", "Dock the panel left, right or bottom from the ⋯ menu.", "Ctrl+K runs any command."],
-  async send(text, {signal, onToken}) {
-    const reply = `You said: "${text}". This is a mock reply streamed word by word. Plug your own model in send().`;
-    await new Promise(r => setTimeout(r, 700));
-    for (const w of reply.split(" ")) { if (signal.aborted) return; onToken(w + " "); await new Promise(r => setTimeout(r, 40)); }
-  },
+  place: "main", title: "Chat", storageKey: "railshell-demo-chat", trust: "ask",
+  placeholder: "Message… paste a long text or an image, or drop a file (max 50 MB)",
+  tips: ["Hide distractions with Focus mode (Ctrl+.)", "Dock the panel left, right or bottom from the ⋯ menu.", "Type while it thinks: the message is queued."],
+  goalTemplate: "Keep tasks.md up to date. Each cycle, do the single most useful next step. Say when the goal is met.",
+  agents: [
+    {id: "planner", name: "planner", send: (t, o) => mockAgent(1, t, o)},
+    {id: "coder", name: "coder", send: (t, o) => mockAgent(0.6, t, o)},
+    {id: "reviewer", name: "reviewer", send: (t, o) => mockAgent(1.6, t, o)},
+  ],
 });
 const shell = RailShell.mount(document.getElementById("app"), {
   brand: "railshell demo", user: "demo-user", storageKey: "railshell-demo",

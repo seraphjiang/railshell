@@ -109,7 +109,21 @@ Not loaded by default. Add the script, then enable it.
 
 | File | Enable | Gives |
 |---|---|---|
-| `extensions/chat.js` | `RailShell.enableChat({place, title, placeholder, tips, storageKey, send})` before mount; with `place: "main"` (default) add `"chat"` to `views` | **Top level** (default): a Chats view in ② with New chat and past conversations (kept in localStorage), the chat fills ④; open with `shell.go("rs:chat/new")`. `place: "tab"` makes it a Chat tab kind in the "+" menu instead. Both have: message log, "Thinking… Tip:" line, composer (Enter sends, Shift+Enter new line, Esc/stop cancels). `send(text, {history, signal, onToken})` is your backend: stream with `onToken()` or return a string. |
+| `extensions/chat.js` | `RailShell.enableChat({place, agents, trust, maxFileMB, send, …})` before mount; with `place: "main"` (default) add `"chat"` to `views` | **Top level** (default): Chats view in ② (New chat + saved conversations), chat fills ④; `place: "tab"` puts it in the "+" menu. See the feature table below and the header comment in the file for the `send()` contract. |
+
+Chat features (all mockable; the demo has a fake backend for each):
+
+| Feature | Behaviour |
+|---|---|
+| Thinking | Animated dots + rotating "Tip:" while waiting; `onThink()` streams into a "Thinking" block that collapses to "Thought for Ns" when the answer starts |
+| Tool steps | `onStep({id, title, detail, status})` makes a collapsible block with run / ok / fail; any number can be open at once |
+| Trust level | Ask / Trust / YOLO chip. On Ask, `approve()` shows Approve / Reject on the step |
+| Agents | `agents: [{id, name, send}]`: a strip with status (busy pulses, `+n` queued). Click to pick who gets the next message; each answer is labelled |
+| Send ↔ Stop | The button is Stop while the selected agent works and the box is empty; typing turns it back into Send |
+| Queue | A message sent while the agent works shows as "queued" (pulsing) and runs after the current one |
+| Attachments | Clip button, drag and drop, or paste. Images show a thumbnail. Mock upload progress. Over `maxFileMB` (50) per file or per message is refused with a message |
+| Paste | Long text (over 800 chars or 12 lines) becomes a `[Pasted text #n +L lines]` placeholder, expanded on send; over 100 000 chars becomes a `pasted-n.txt` file |
+| Goal | Goal button opens "Set a goal": description, seconds between nudges, max cycles (0 = ∞), run first now. A bar shows cycle and countdown with Stop; the backend ends it with `o.goal.stop()` |
 
 ### Main views
 
