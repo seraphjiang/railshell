@@ -52,16 +52,53 @@ for (const scheme of ["dark", "light"]) {
   ok(await page.locator(".rs-w.open").count() === 0, `${scheme}: click outside closes card`);
   // "+" new-tab menu with example kinds
   await page.click("[data-newtab]"); await page.waitForTimeout(150);
-  const items = await page.locator(".rs-newmenu .rs-mi").allInnerTexts();
-  ok(["Notes", "Terminal", "Preview", "Logs", "Timer", "README.md"].every(x => items.includes(x)), `${scheme}: + menu lists kinds (${items.join(", ")})`);
+  const items = await page.locator('[data-rs="newmenu"] .rs-mi').allInnerTexts();
+  ok(["Chat", "Notes", "Terminal", "Preview", "Logs", "Timer", "README.md"].every(x => items.includes(x)), `${scheme}: + menu lists kinds (${items.join(", ")})`);
   if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-newtab.png")});
-  await page.click('.rs-newmenu .rs-mi:has-text("Logs")'); await page.waitForTimeout(1600);
+  await page.click('[data-rs="newmenu"] .rs-mi:has-text("Logs")'); await page.waitForTimeout(1600);
   ok((await page.locator(".rs-pane.on .rs-ex-logs").innerText()).includes("request"), `${scheme}: logs tab streams`);
-  await page.click("[data-newtab]"); await page.click('.rs-newmenu .rs-mi:has-text("Notes")'); await page.waitForTimeout(150);
+  await page.click("[data-newtab]"); await page.click('[data-rs="newmenu"] .rs-mi:has-text("Notes")'); await page.waitForTimeout(150);
   await page.keyboard.type("hello notes");
   ok(await page.evaluate(() => localStorage.getItem("railshell-notes")) === "hello notes", `${scheme}: notes tab saves`);
   await page.click("[data-newtab]"); await page.keyboard.press("Escape");
-  ok(await page.locator(".rs-newmenu").isHidden(), `${scheme}: Esc closes + menu`);
+  ok(await page.locator('[data-rs="newmenu"]').isHidden(), `${scheme}: Esc closes + menu`);
+  // dock left / bottom / right
+  await page.click('[data-rs="more"]'); await page.click('[data-dock="left"]'); await page.waitForTimeout(350);
+  let rb = await page.locator(".rs-right").boundingBox(), mb = await page.locator(".rs-main").boundingBox();
+  ok(rb.x < mb.x, `${scheme}: dock left puts panel left of page`);
+  await page.click('[data-rs="more"]'); await page.click('[data-dock="bottom"]'); await page.waitForTimeout(350);
+  rb = await page.locator(".rs-right").boundingBox(); mb = await page.locator(".rs-main").boundingBox();
+  ok(rb.y > mb.y + mb.height - 2, `${scheme}: dock bottom puts panel under page`);
+  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-dock-bottom.png")});
+  const sb = await page.locator(".rs-split").boundingBox();
+  await page.mouse.move(sb.x + 200, sb.y + 3); await page.mouse.down(); await page.mouse.move(sb.x + 200, sb.y - 97, {steps: 5}); await page.mouse.up();
+  const rb2 = await page.locator(".rs-right").boundingBox();
+  ok(rb2.height - rb.height > 80, `${scheme}: bottom panel drags taller`);
+  await page.click('[data-rs="more"]'); await page.click('[data-dock="right"]'); await page.waitForTimeout(350);
+  rb = await page.locator(".rs-right").boundingBox(); mb = await page.locator(".rs-main").boundingBox();
+  ok(rb.x > mb.x, `${scheme}: dock right restores`);
+  // notifications
+  ok((await page.locator('[data-rs="badge"]').innerText()) === "11", `${scheme}: badge counts unread`);
+  await page.click('[data-rs="bell"]'); await page.waitForTimeout(150);
+  ok(await page.locator(".rs-ni.stack").count() >= 3, `${scheme}: groups stack`);
+  ok((await page.locator(".rs-nsec").allInnerTexts()).includes("THIS WEEK") || (await page.locator(".rs-nsec").allInnerTexts()).includes("This week"), `${scheme}: date sections`);
+  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-notifications.png")});
+  await page.click('.rs-ni.stack:has-text("spec-tool")'); await page.waitForTimeout(100);
+  ok(await page.locator(".rs-ni.sub").count() === 4, `${scheme}: click group expands`);
+  await page.fill('[data-rs="nsearch"]', "GPU"); await page.waitForTimeout(100);
+  ok(await page.locator(".rs-ni").count() === 1, `${scheme}: search filters`);
+  await page.click('.rs-ni:has-text("GPU")'); await page.waitForTimeout(200);
+  ok((await page.locator('[data-rs="badge"]').innerText()) === "10" && await page.locator('[data-rs="ncard"]').isHidden(), `${scheme}: click marks read and opens`);
+  await page.click('[data-rs="bell"]'); await page.click('[data-nact="read"]');
+  ok(await page.locator('[data-rs="badge"]').isHidden(), `${scheme}: mark all read`);
+  await page.keyboard.press("Escape");
+  // chat extension
+  await page.click("[data-newtab]"); await page.click('[data-rs="newmenu"] .rs-mi:has-text("Chat")'); await page.waitForTimeout(150);
+  await page.keyboard.type("hi there"); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
+  ok(await page.locator(".rs-pane.on .rs-chat-think").isVisible(), `${scheme}: chat shows Thinking`);
+  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-chat.png")});
+  await page.waitForTimeout(1800);
+  ok((await page.locator(".rs-pane.on .rs-chat-m.bot").innerText()).includes("You said"), `${scheme}: chat streams reply`);
   // focus mode
   await page.click('[data-rs="tFocus"]'); await page.waitForTimeout(350);
   ok(await page.locator(".rs-frame.nolist.noright").count() === 1, `${scheme}: focus hides list and panel`);

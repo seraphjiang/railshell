@@ -35,6 +35,9 @@ and tabs are the two extension points; everything else is fixed.
 | Keys | `Ctrl/Cmd+K` command box · `Ctrl/Cmd+B` toggle ③ · `Ctrl/Cmd+J` toggle ⑤ · `Ctrl/Cmd+.` focus (hide ③ and ⑤, press again to restore) · `Ctrl/Cmd+S` save file tab. Keys also work while focus is inside ④. |
 | Command box | Centered pill in ① ("Run a command"), opens with `Ctrl/Cmd+K`; matches apps, hosts, `sound on/off` and `cfg.commands`. The focus button sits to its right. |
 | Resize | Drag the 6 px splitter; ⑤ stays between 260 px and 75 % of the window. Drag the right edge of ③ to set its width (180–480 px); double-click resets. |
+| Dock | ⑤ can sit right (default), left or bottom: the ⋯ button on the tab bar, `Ctrl+K → dock left/right/bottom`, `cfg.dock` or `shell.setDock()`. Bottom docks under ④ only; its splitter drags height (120 px – 80 %). Phones ignore it. |
+| Focus | `Ctrl/Cmd+.` or the focus button hides ③ and ⑤; the button lights up while on. Press either again (or `Ctrl+B`/`Ctrl+J`) to exit. |
+| Notifications | Bell in ① with an unread count (99+). Card: search, mark all read, clear all, date sections (Today / This week / month), items with the same `group` stack with a count; click a stack to expand, click an item to open its `tab` or `href`. |
 | Memory | Open/closed state, ③ and ⑤ width, current view, current page and open file tabs are kept per browser (localStorage). Nothing else. |
 | Click the active rail icon | Toggles ③ (like the toggle button). |
 | Section marks | If the page in ④ has ≥ 3 headings (`main h1, main h2, [data-rs-section]`), a tick column appears on its left edge. Hover widens the tick and shows previous/current/next heading as `#n title`, with "Section n of m" and an optional time (`data-rs-time` on the heading) in the footer; click scrolls there. |
@@ -100,6 +103,14 @@ Logs (live stream with cleanup) and Timer.
 
 Set `tab.dirty = true` and call `ctx.updateTab()` to show the ● marker.
 
+## 4b. Extensions (opt-in)
+
+Not loaded by default. Add the script, then enable it.
+
+| File | Enable | Gives |
+|---|---|---|
+| `extensions/chat.js` | `RailShell.enableChat({title, placeholder, tips, send})` | A **Chat** tab kind: message log, "Thinking… Tip:" line, composer (Enter sends, Shift+Enter new line, Esc/stop cancels). `send(text, {history, signal, onToken})` is your backend: stream with `onToken()` or return a string. |
+
 ## 5. Pages inside ④
 
 A page shown in ④ must:
@@ -138,6 +149,9 @@ RailShell.mount(element, {
   views: ["apps", "terminals", "files"],
   status: [{text, title}],        // pills in ①; update with shell.setStatus()
   widgets: [{id, title, icon, every, load, pill, detail}],  // live pills with a detail card (see Widgets)
+  dock: "right",                 // "right" | "left" | "bottom"; the user's choice is remembered
+  notifications: {max: 200, persist: true}, onNotificationClick: (n, ctx) => false /* to handle it yourself */,
+  newTab: [{label, group, order, kind, opts}],  // fixed entries in the "+" menu
   files, terminal,                // adapters; default to PROTOCOL.md over HTTP / ttyd
   filesBase: "/api/fs", writeHeaders: {"X-Shell": "1"},
   commands: [{label, sub, run}],  // extra Ctrl+K entries
@@ -147,7 +161,7 @@ RailShell.mount(element, {
 });
 ```
 
-Returns `{openTab, go, setStatus, setHosts, setApps, setList, setRight, setWidgets, sound, setMute}`.
+Returns `{openTab, go, setStatus, setHosts, setApps, setList, setRight, setWidgets, setDock, notify, notifications, sound, setMute}`.
 
 ### Widgets
 
@@ -165,6 +179,22 @@ widgets: [{
 ```
 
 Replace the set at run time with `shell.setWidgets([...])`. Widgets hide on phones. `examples/static-demo` has a hardware widget and a remote-agent widget.
+
+### Notifications
+
+```js
+const id = shell.notify({
+  title: "Terminal closed", body: "box1 ended after 12 hours.",   // plain text
+  group: "term",            // same group = one stacked card with a count
+  icon: "term",             // a name from RailShell.icons
+  level: "warn",            // ok | warn | bad | info (icon color)
+  time: Date.now(),         // optional
+  tab: {kind: "term", opts: {host: "box1"}},   // or href: "/page" — what a click opens
+});
+shell.notifications.list(); shell.notifications.markRead(); shell.notifications.clear(); shell.notifications.remove(idOrGroup);
+```
+
+Kept in localStorage (last 200) unless `notifications.persist` is false. A new unread one plays the `notify` sound.
 
 ### Sounds
 
