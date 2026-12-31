@@ -29,6 +29,44 @@ for (const scheme of ["dark", "light"]) {
   await page.waitForTimeout(400);
   ok(await page.locator(".rs-rail button").count() === 3, `${scheme}: 3 rail views`);
   ok((await page.locator(".rs-marks i").count()) >= 3, `${scheme}: section marks on same-origin page`);
+  await page.hover(".rs-marks i:nth-child(2)");
+  await page.waitForTimeout(200);
+  ok(await page.locator(".rs-marks i.hov").count() === 1 && (await page.locator(".rs-tip .foot").innerText()).includes("ago"), `${scheme}: section tip shows time`);
+  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-marks.png"), clip: {x: 0, y: 0, width: 760, height: 560}});
+  // list resize
+  const lb = await page.locator(".rs-lsplit").boundingBox();
+  await page.mouse.move(lb.x + 3, lb.y + 200); await page.mouse.down(); await page.mouse.move(lb.x + 103, lb.y + 200, {steps: 5}); await page.mouse.up();
+  const lw = (await page.locator(".rs-list").boundingBox()).width;
+  ok(lw > 300 && lw < 360, `${scheme}: list edge drags wider (${Math.round(lw)}px)`);
+  await page.dblclick(".rs-lsplit");
+  await page.waitForTimeout(350);
+  ok(Math.abs((await page.locator(".rs-list").boundingBox()).width - 232) < 3, `${scheme}: double-click resets list width`);
+  // widgets
+  ok((await page.locator('[data-w="perf"] .rs-wpill').innerText()).includes("CPU"), `${scheme}: perf widget pill`);
+  await page.click('[data-w="agent"] .rs-wpill'); await page.waitForTimeout(200);
+  ok((await page.locator('[data-w="agent"] .rs-wcard').innerText()).includes("Tokens today"), `${scheme}: agent widget detail card`);
+  await page.click('[data-w="perf"] .rs-wpill'); await page.waitForTimeout(200);
+  ok(await page.locator(".rs-w.open").count() === 1, `${scheme}: one widget card open at a time`);
+  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-widget.png"), clip: {x: 0, y: 0, width: 900, height: 300}});
+  await page.mouse.click(700, 500); await page.waitForTimeout(150);
+  ok(await page.locator(".rs-w.open").count() === 0, `${scheme}: click outside closes card`);
+  // "+" new-tab menu with example kinds
+  await page.click("[data-newtab]"); await page.waitForTimeout(150);
+  const items = await page.locator(".rs-newmenu .rs-mi").allInnerTexts();
+  ok(["Notes", "Terminal", "Preview", "Logs", "Timer", "README.md"].every(x => items.includes(x)), `${scheme}: + menu lists kinds (${items.join(", ")})`);
+  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-newtab.png")});
+  await page.click('.rs-newmenu .rs-mi:has-text("Logs")'); await page.waitForTimeout(1600);
+  ok((await page.locator(".rs-pane.on .rs-ex-logs").innerText()).includes("request"), `${scheme}: logs tab streams`);
+  await page.click("[data-newtab]"); await page.click('.rs-newmenu .rs-mi:has-text("Notes")'); await page.waitForTimeout(150);
+  await page.keyboard.type("hello notes");
+  ok(await page.evaluate(() => localStorage.getItem("railshell-notes")) === "hello notes", `${scheme}: notes tab saves`);
+  await page.click("[data-newtab]"); await page.keyboard.press("Escape");
+  ok(await page.locator(".rs-newmenu").isHidden(), `${scheme}: Esc closes + menu`);
+  // focus mode
+  await page.click('[data-rs="tFocus"]'); await page.waitForTimeout(350);
+  ok(await page.locator(".rs-frame.nolist.noright").count() === 1, `${scheme}: focus hides list and panel`);
+  await page.click('[data-rs="tFocus"]'); await page.waitForTimeout(350);
+  ok(await page.locator(".rs-frame.nolist").count() === 0, `${scheme}: focus again restores`);
   // terminal
   await page.click('[data-view="terminals"]');
   await page.click('[data-host="box1"]');
@@ -71,7 +109,7 @@ for (const scheme of ["dark", "light"]) {
   tones = await page.evaluate(() => window.__tones);
   await page.click('[data-view="terminals"]'); await page.click('[data-host="box2"]'); await page.waitForTimeout(300);
   ok(await page.evaluate(() => window.__tones) === tones, `${scheme}: Ctrl+K sound off mutes`);
-  await page.evaluate(() => { for (const key of Object.keys(localStorage)) { const s = JSON.parse(localStorage[key] || "{}"); if ("mute" in s) { delete s.mute; localStorage[key] = JSON.stringify(s); } } });
+  await page.evaluate(() => { const s = JSON.parse(localStorage["railshell-demo"] || "{}"); delete s.mute; localStorage["railshell-demo"] = JSON.stringify(s); });
   await page.close();
 }
 const phone = await browser.newPage({viewport: {width: 390, height: 780}, colorScheme: "dark"});

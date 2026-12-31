@@ -32,11 +32,12 @@ and tabs are the two extension points; everything else is fixed.
 | Behaviour | Rule |
 |---|---|
 | Smooth hide | ③ and ⑤ collapse by animating `grid-template-columns` (260 ms, `cubic-bezier(.2,.8,.2,1)`); content fades out at the same time. No layout jump. |
-| Keys | `Ctrl/Cmd+K` command box · `Ctrl/Cmd+B` toggle ③ · `Ctrl/Cmd+J` toggle ⑤ · `Ctrl/Cmd+S` save file tab. Keys also work while focus is inside ④. |
-| Resize | Drag the 6 px splitter; ⑤ stays between 260 px and 75 % of the window. |
-| Memory | Open/closed state, ⑤ width, current view, current page and open file tabs are kept per browser (localStorage). Nothing else. |
+| Keys | `Ctrl/Cmd+K` command box · `Ctrl/Cmd+B` toggle ③ · `Ctrl/Cmd+J` toggle ⑤ · `Ctrl/Cmd+.` focus (hide ③ and ⑤, press again to restore) · `Ctrl/Cmd+S` save file tab. Keys also work while focus is inside ④. |
+| Command box | Centered pill in ① ("Run a command"), opens with `Ctrl/Cmd+K`; matches apps, hosts, `sound on/off` and `cfg.commands`. The focus button sits to its right. |
+| Resize | Drag the 6 px splitter; ⑤ stays between 260 px and 75 % of the window. Drag the right edge of ③ to set its width (180–480 px); double-click resets. |
+| Memory | Open/closed state, ③ and ⑤ width, current view, current page and open file tabs are kept per browser (localStorage). Nothing else. |
 | Click the active rail icon | Toggles ③ (like the toggle button). |
-| Section marks | If the page in ④ has ≥ 3 headings (`main h1, main h2, [data-rs-section]`), a tick column appears on its left edge. Hover shows previous/current/next heading and "Section n of m"; click scrolls there. |
+| Section marks | If the page in ④ has ≥ 3 headings (`main h1, main h2, [data-rs-section]`), a tick column appears on its left edge. Hover widens the tick and shows previous/current/next heading as `#n title`, with "Section n of m" and an optional time (`data-rs-time` on the heading) in the footer; click scrolls there. |
 | Unsaved work | A file tab with edits shows ●; closing it or leaving the page asks first. |
 | Phone (≤ 760 px) | ② becomes a bottom bar; ③ slides in from the left and ⑤ from the bottom as drawers; ④ is full screen. |
 | Reduced motion | All transitions off. |
@@ -59,7 +60,7 @@ Light and dark come from `prefers-color-scheme`. Icons are inline SVG
 
 ## 4. Tab kinds
 
-Built in: `term` (xterm.js + ttyd protocol), `file` (CodeMirror 6, falls back
+Built in: `term` (xterm.js + ttyd protocol; in the "+" menu as Terminal), `file` (CodeMirror 6, falls back
 to a textarea), `media` (image, video, audio, pdf).
 
 The **file** tab has three modes and one save button:
@@ -84,9 +85,18 @@ RailShell.registerTabKind("logs", {
   fit(tab, ctx) {},                    // optional: panel resized
   destroy(tab, ctx) {},                // optional: clean up sockets/timers
   restore: tab => ({service: tab.service}),   // optional: reopen after reload
+  menu: {label: "Logs", group: "c-ops", order: 10,  // optional: entry in the "+" menu (or an array of entries)
+         enabled: ctx => true,                       // optional: hide when not usable
+         opts: ctx => ({service: "api"})},           // optional: options for create(); may be async; null cancels
 });
 shell.openTab("logs", {service: "api"});
 ```
+
+The **"+" menu** on the tab bar lists every kind with `menu`, plus fixed
+entries from `cfg.newTab: [{label, group, order, kind, opts}]`. Groups sort by
+name and get a divider between them. Arrow keys move, Esc closes.
+`examples/tab-kinds.js` has four ready kinds: Notes, Preview (sandboxed URL),
+Logs (live stream with cleanup) and Timer.
 
 Set `tab.dirty = true` and call `ctx.updateTab()` to show the ● marker.
 
@@ -127,6 +137,7 @@ RailShell.mount(element, {
   hosts: [{id, name, group, state, terminal: bool, files: bool, home, url}],
   views: ["apps", "terminals", "files"],
   status: [{text, title}],        // pills in ①; update with shell.setStatus()
+  widgets: [{id, title, icon, every, load, pill, detail}],  // live pills with a detail card (see Widgets)
   files, terminal,                // adapters; default to PROTOCOL.md over HTTP / ttyd
   filesBase: "/api/fs", writeHeaders: {"X-Shell": "1"},
   commands: [{label, sub, run}],  // extra Ctrl+K entries
@@ -136,7 +147,24 @@ RailShell.mount(element, {
 });
 ```
 
-Returns `{openTab, go, setStatus, setHosts, setApps, setList, setRight, sound, setMute}`.
+Returns `{openTab, go, setStatus, setHosts, setApps, setList, setRight, setWidgets, sound, setMute}`.
+
+### Widgets
+
+Small live pills in ①, after the brand. Click one for a detail card; click outside to close.
+What a widget shows is up to the app: box metrics for a host, quota and abilities for a remote agent, a queue length, a bill.
+A widget returns **data only**; the shell draws it with tokens and escapes every string, so no widget can inject HTML.
+
+```js
+widgets: [{
+  id: "perf", title: "System metrics", icon: RailShell.icons.pulse, every: 3000,   // ms between load() calls
+  load:   async ctx => fetch("/api/metrics").then(r => r.json()),                  // throw = pill shows "—"
+  pill:   d => [{label: "CPU", value: d.cpu + "%", level: "ok|warn|bad"}],       // 1–3 short items
+  detail: d => ({title, rows: [{label, value, pct /*0..100, draws a bar*/, level}], foot}),
+}]
+```
+
+Replace the set at run time with `shell.setWidgets([...])`. Widgets hide on phones. `examples/static-demo` has a hardware widget and a remote-agent widget.
 
 ### Sounds
 

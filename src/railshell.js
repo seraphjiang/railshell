@@ -48,6 +48,10 @@
     list: svg('<path d="M4 6h16M4 12h16M4 18h16"/>'),
     panel: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/>'),
     folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+    plus: svg('<path d="M12 5v14M5 12h14"/>'),
+    pulse: svg('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
+    agent: svg('<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>'),
+    focus: svg('<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/>'),
   };
   const tabKinds = {};
   const viewKinds = {};
@@ -91,7 +95,7 @@
     cfg = Object.assign({
       brand: "app", user: "", storageKey: "railshell", apps: [], hosts: [], views: ["apps", "terminals", "files"],
       home: null, status: [], writeHeaders: {"X-Shell": "1"}, phoneWidth: 760,
-      sound: true, soundVolume: 0.3,
+      sound: true, soundVolume: 0.3, widgets: [],
       sounds: {tabOpen: "blip", tabClose: "pop", saved: "chime", error: "pulse", bell: "ding", disconnect: "pop"},
     }, cfg);
     const files = cfg.files === undefined ? httpFiles(cfg.filesBase || "/api/fs", cfg.writeHeaders) : cfg.files;
@@ -105,16 +109,18 @@
 <div class="rs-top">
   <button class="rs-ib" data-rs="tList" title="List (Ctrl+B)" aria-label="Toggle list" aria-pressed="true">${ICON.list}</button>
   <span class="rs-brand">${esc(cfg.brand)}</span>
-  <div class="rs-cmdwrap"><input class="rs-cmd" data-rs="cmd" placeholder="Ctrl+K  search apps, hosts…" autocomplete="off" aria-label="Command"><div class="rs-hits" data-rs="hits" hidden role="listbox"></div></div>
+  <div class="rs-widgets" data-rs="widgets"></div>
+  <div class="rs-cmdwrap"><input class="rs-cmd" data-rs="cmd" placeholder="Run a command  (Ctrl+K)" autocomplete="off" aria-label="Run a command"><div class="rs-hits" data-rs="hits" hidden role="listbox"></div></div>
+  <button class="rs-ib" data-rs="tFocus" title="Focus: hide list and panel (Ctrl+.)" aria-label="Focus mode">${ICON.focus}</button>
   <span data-rs="status"></span><span class="rs-user">${esc(cfg.user)}</span>
   <button class="rs-ib" data-rs="tRight" title="Right panel (Ctrl+J)" aria-label="Toggle right panel" aria-pressed="true">${ICON.panel}</button>
 </div>
 <div class="rs-frame" data-rs="frame">
   <nav class="rs-rail" data-rs="rail" aria-label="Views"></nav>
-  <aside class="rs-list"><div class="rs-list-in" data-rs="list"></div></aside>
+  <aside class="rs-list"><div class="rs-list-in" data-rs="list"></div><div class="rs-lsplit" data-rs="lsplit" title="Drag to resize" role="separator" aria-orientation="vertical"></div></aside>
   <section class="rs-main"><iframe class="rs-page" data-rs="page" title="page"></iframe><div class="rs-marks" data-rs="marks" hidden></div><div class="rs-tip" data-rs="tip"></div></section>
   <div class="rs-split" data-rs="split" title="Drag to resize" role="separator" aria-orientation="vertical"></div>
-  <aside class="rs-right" aria-label="Tabs"><div class="rs-tabs" data-rs="tabs" role="tablist"></div><div class="rs-panes" data-rs="panes"><div class="rs-empty" data-rs="empty">No open tabs.</div></div></aside>
+  <aside class="rs-right" aria-label="Tabs"><div class="rs-tabs" data-rs="tabs" role="tablist"></div><div class="rs-panes" data-rs="panes"><div class="rs-empty" data-rs="empty">No open tabs.</div></div><div class="rs-newmenu" data-rs="newmenu" role="menu" hidden></div></aside>
 </div>`;
     const $ = k => root.querySelector(`[data-rs="${k}"]`);
     const frame = $("frame");
@@ -129,6 +135,7 @@
     function setRight(on) { frame.classList.toggle("noright", !on); $("tRight").setAttribute("aria-pressed", on); S.right = on; save(); setTimeout(fitCur, 280); }
     ctx.setList = setList; ctx.setRight = setRight;
     if (S.w) frame.style.setProperty("--rs-right", S.w);
+    if (S.lw) frame.style.setProperty("--rs-list-w", S.lw);
     setList(phone() ? false : S.list !== false); setRight(phone() ? false : S.right !== false);
     $("tList").onclick = () => setList(frame.classList.contains("nolist"));
     $("tRight").onclick = () => setRight(frame.classList.contains("noright"));
@@ -141,10 +148,60 @@
         removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
       addEventListener("pointermove", move); addEventListener("pointerup", up);
     });
+    /* list width: drag its right edge (180..480px); double-click resets */
+    $("lsplit").addEventListener("pointerdown", e => {
+      e.preventDefault(); frame.classList.add("dragging"); $("page").style.pointerEvents = "none";
+      const left = $("lsplit").parentElement.getBoundingClientRect().left;
+      const move = ev => { frame.style.setProperty("--rs-list-w", Math.round(Math.min(Math.max(ev.clientX - left, 180), 480)) + "px"); fitCur(); };
+      const up = () => { frame.classList.remove("dragging"); $("page").style.pointerEvents = ""; S.lw = frame.style.getPropertyValue("--rs-list-w"); save();
+        removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+      addEventListener("pointermove", move); addEventListener("pointerup", up);
+    });
+    $("lsplit").addEventListener("dblclick", () => { frame.style.removeProperty("--rs-list-w"); delete S.lw; save(); });
 
     /* status pills */
     ctx.setStatus = pills => { $("status").innerHTML = (pills || []).map(p => `<span class="rs-pill" title="${esc(p.title || "")}">${esc(p.text)}</span>`).join(" "); };
     ctx.setStatus(cfg.status);
+
+    /* top-bar widgets: a small pill, click for a detail card. Data only; the shell draws and escapes it.
+       {id, icon?, every?: ms, load: async () => data, pill: data => [{label?, value, level?}], detail: data => {title, rows: [{label, value, pct?, level?}], foot?}} */
+    const wstate = {};
+    const lvl = l => l === "bad" || l === "warn" || l === "ok" ? ` ${l}` : "";
+    function drawWidget(w) {
+      const st = wstate[w.id], el = $("widgets").querySelector(`[data-w="${CSS.escape(w.id)}"]`); if (!el) return;
+      let pill = [], det = null;
+      try { pill = st.err ? [{value: "—", level: "bad"}] : st.data === undefined ? [{value: "…"}] : w.pill(st.data) || []; } catch (_) { pill = [{value: "!", level: "bad"}]; }
+      el.querySelector(".rs-wpill").innerHTML = (w.icon ? `<span class="rs-wic">${w.icon}</span>` : "") +
+        pill.map(p => `<span class="rs-wv${lvl(p.level)}">${p.label ? `<i>${esc(p.label)}</i>` : ""}${esc(p.value)}</span>`).join("");
+      if (!st.open) return;
+      try { det = st.err ? {title: w.title || w.id, rows: [], foot: "Error: " + st.err} : st.data === undefined ? {title: w.title || w.id, rows: [], foot: "Loading…"} : w.detail ? w.detail(st.data) : null; } catch (e) { det = {title: w.id, rows: [], foot: String(e.message || e)}; }
+      el.querySelector(".rs-wcard").innerHTML = !det ? "" : `<div class="rs-wh">${esc(det.title || w.title || w.id)}</div>` +
+        (det.rows || []).map(r => `<div class="rs-wr"><span>${esc(r.label)}</span><span class="rs-wv${lvl(r.level)}">${esc(r.value)}</span>` +
+          (typeof r.pct === "number" ? `<div class="rs-wbar"><b class="${lvl(r.level).trim()}" style="width:${Math.max(0, Math.min(100, r.pct)).toFixed(0)}%"></b></div>` : "") + `</div>`).join("") +
+        (det.foot ? `<div class="rs-wfoot">${esc(det.foot)}</div>` : "");
+    }
+    async function pollWidget(w) {
+      const st = wstate[w.id];
+      try { st.data = await w.load(ctx); st.err = null; } catch (e) { st.err = String(e.message || e); }
+      drawWidget(w); st.timer = setTimeout(() => pollWidget(w), w.every || 5000);
+    }
+    ctx.setWidgets = list => {
+      Object.values(wstate).forEach(s => clearTimeout(s.timer));
+      for (const k in wstate) delete wstate[k];
+      cfg.widgets = list || [];
+      $("widgets").innerHTML = cfg.widgets.map(w => `<div class="rs-w" data-w="${esc(w.id)}"><button class="rs-wpill" aria-expanded="false" title="${esc(w.title || w.id)}"></button><div class="rs-wcard" role="dialog" aria-label="${esc(w.title || w.id)}"></div></div>`).join("");
+      cfg.widgets.forEach(w => { wstate[w.id] = {open: false}; drawWidget(w); pollWidget(w); });
+    };
+    $("widgets").addEventListener("click", e => {
+      const box = e.target.closest("[data-w]"); if (!box || !e.target.closest(".rs-wpill")) return;
+      const w = cfg.widgets.find(x => x.id === box.dataset.w), st = wstate[w.id];
+      cfg.widgets.forEach(x => { if (x !== w && wstate[x.id].open) { wstate[x.id].open = false; root.querySelector(`[data-w="${CSS.escape(x.id)}"]`).classList.remove("open"); } });
+      st.open = !st.open; box.classList.toggle("open", st.open); box.querySelector(".rs-wpill").setAttribute("aria-expanded", st.open); drawWidget(w);
+    });
+    const closeCards = () => cfg.widgets.forEach(w => { const st = wstate[w.id]; if (st && st.open) { st.open = false; root.querySelector(`[data-w="${CSS.escape(w.id)}"]`).classList.remove("open"); } });
+    document.addEventListener("pointerdown", e => { if (!e.target.closest(".rs-w")) closeCards(); });
+    addEventListener("blur", closeCards);   /* a click inside the ④ iframe blurs this window */
+    ctx.setWidgets(cfg.widgets);
 
     /* rail + list */
     let view = cfg.views.includes(S.view) ? S.view : cfg.views[0];
@@ -182,12 +239,15 @@
     $("marks").addEventListener("mousemove", e => {
       const m = e.target.closest("[data-sec]"); if (!m) return;
       const i = +m.dataset.sec, t = s => s ? esc(s.textContent.trim()) : "";
+      [...$("marks").children].forEach(x => x.classList.toggle("hov", x === m));
       const r = m.getBoundingClientRect(), base = $("page").getBoundingClientRect();
-      $("tip").innerHTML = (secs[i - 1] ? `<div>#${i} ${t(secs[i - 1])}</div>` : "") + `<div class="cur">#${i + 1} ${t(secs[i])}</div>` +
-        (secs[i + 1] ? `<div>#${i + 2} ${t(secs[i + 1])}</div>` : "") + `<div class="foot">Section ${i + 1} of ${secs.length}</div>`;
+      const row = (k, cls) => secs[k] ? `<div class="${cls}"><b>#${k + 1}</b>${t(secs[k])}</div>` : "";
+      const when = secs[i].getAttribute("data-rs-time") || "";
+      $("tip").innerHTML = row(i - 1, "") + row(i, "cur") + row(i + 1, "") +
+        `<div class="foot"><span>Section ${i + 1} of ${secs.length}</span>${when ? `<span>${esc(when)}</span>` : ""}</div>`;
       $("tip").style.top = Math.max(8, r.top - base.top - 30) + "px"; $("tip").classList.add("show");
     });
-    $("marks").addEventListener("mouseleave", () => $("tip").classList.remove("show"));
+    $("marks").addEventListener("mouseleave", () => { $("tip").classList.remove("show"); [...$("marks").children].forEach(x => x.classList.remove("hov")); });
     $("marks").addEventListener("click", e => { const m = e.target.closest("[data-sec]"); if (m) secs[+m.dataset.sec].scrollIntoView({behavior: "smooth", block: "start"}); });
 
     /* command box */
@@ -216,14 +276,23 @@
       if (k === "k") { e.preventDefault(); cmd.focus(); }
       else if (k === "b") { e.preventDefault(); setList(frame.classList.contains("nolist")); }
       else if (k === "j") { e.preventDefault(); setRight(frame.classList.contains("noright")); }
+      else if (k === ".") { e.preventDefault(); focusMode(); }
     }
-    addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && "kbj".includes(e.key.toLowerCase())) keys(e); });
+    /* focus: hide list + right panel; press again to bring back what was open */
+    let before = null;
+    function focusMode() {
+      const open = !frame.classList.contains("nolist") || !frame.classList.contains("noright");
+      if (open) { before = {list: !frame.classList.contains("nolist"), right: !frame.classList.contains("noright")}; setList(false); setRight(false); }
+      else { const b = before || {list: true, right: true}; setList(b.list); setRight(b.right); before = null; }
+    }
+    $("tFocus").onclick = focusMode;
+    addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && "kbj.".includes(e.key.toLowerCase())) keys(e); });
 
     /* right panel: tabs of registered kinds */
     const tabs = []; let cur = -1;
     function drawTabs() {
       $("tabs").innerHTML = tabs.map((t, i) => `<div class="rs-tab${i === cur ? " on" : ""}" role="tab" aria-selected="${i === cur}" data-tab="${i}" title="${esc(t.title)}">${tabKinds[t.kind].icon} ${esc(t.label)}${t.dirty ? ' <span class="rs-dirty">●</span>' : ""}<button class="x" data-close="${i}" aria-label="Close">×</button></div>`).join("") +
-        (cfg.hosts.some(h => h.terminal) && terminal ? `<button class="rs-tab add" data-newterm="1" title="New terminal" aria-label="New terminal">＋</button>` : "");
+        (newItems().length ? `<button class="rs-tab add" data-newtab="1" title="New tab" aria-label="New tab" aria-haspopup="menu">${ICON.plus}</button>` : "");
       tabs.forEach((t, i) => t.el.classList.toggle("on", i === cur));
       $("empty").style.display = tabs.length ? "none" : "";
       const t = tabs[cur]; const k = t && tabKinds[t.kind];
@@ -234,8 +303,42 @@
     $("tabs").addEventListener("click", e => {
       const c = e.target.closest("[data-close]"); if (c) { e.stopPropagation(); ctx.closeTab(+c.dataset.close); return; }
       const t = e.target.closest("[data-tab]"); if (t) { cur = +t.dataset.tab; drawTabs(); return; }
-      if (e.target.closest("[data-newterm]")) { const t0 = tabs[cur]; const h = (t0 && t0.host && cfg.hosts.find(x => x.id === t0.host && x.terminal)) || cfg.hosts.find(x => x.terminal); ctx.openTab("term", {host: h.id}); }
+      const b = e.target.closest("[data-newtab]"); if (b) { e.stopPropagation(); toggleNew(b); }
     });
+
+    /* "+" menu: every tab kind with `menu` plus cfg.newTab entries. Item: {label, group, icon, kind, opts}. */
+    function newItems() {
+      const out = [];
+      for (const [kind, k] of Object.entries(tabKinds)) for (const m of [].concat(k.menu || [])) {
+        if (m.enabled && !m.enabled(ctx)) continue;
+        out.push({label: m.label, group: m.group || "", icon: m.icon || k.icon, order: m.order || 50, kind, opts: m.opts});
+      }
+      for (const m of cfg.newTab || []) out.push({group: "", order: 50, icon: (tabKinds[m.kind] || {}).icon || "", ...m});
+      return out.filter(m => tabKinds[m.kind]).sort((a, b) => a.group.localeCompare(b.group) || a.order - b.order || a.label.localeCompare(b.label));
+    }
+    let menuItems = [];
+    function toggleNew(btn) {
+      const menu = $("newmenu"); if (!menu.hidden) { menu.hidden = true; return; }
+      menuItems = newItems(); let g = null;
+      menu.innerHTML = menuItems.map((m, i) => { const sep = g !== null && m.group !== g ? '<div class="rs-msep"></div>' : ""; g = m.group;
+        return `${sep}<button class="rs-mi" role="menuitem" data-mi="${i}">${m.icon}<span>${esc(m.label)}</span></button>`; }).join("");
+      const r = btn.getBoundingClientRect(), base = $("newmenu").parentElement.getBoundingClientRect();
+      menu.style.top = (r.bottom - base.top + 4) + "px"; menu.style.left = Math.max(4, Math.min(r.left - base.left, base.width - 240)) + "px";
+      menu.hidden = false; const f = menu.querySelector(".rs-mi"); if (f) f.focus();
+    }
+    $("newmenu").addEventListener("click", async e => {
+      const it = e.target.closest("[data-mi]"); if (!it) return; $("newmenu").hidden = true;
+      const m = menuItems[+it.dataset.mi];
+      try { const o = typeof m.opts === "function" ? await m.opts(ctx) : m.opts || {}; if (o) ctx.openTab(m.kind, o); } catch (err) { alert(err.message || err); }
+    });
+    $("newmenu").addEventListener("keydown", e => {
+      const items = [...$("newmenu").querySelectorAll(".rs-mi")], i = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { $("newmenu").hidden = true; }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus(); }
+    });
+    document.addEventListener("pointerdown", e => { if (!e.target.closest(".rs-newmenu,[data-newtab]")) $("newmenu").hidden = true; });
+    addEventListener("blur", () => { $("newmenu").hidden = true; });
+    ctx.newTabItems = newItems;
     ctx.openTab = (kind, opts) => {
       const k = tabKinds[kind]; if (!k) throw new Error("unknown tab kind " + kind);
       if (k.key) { const key = k.key(opts); const i = tabs.findIndex(t => t.kind === kind && t.key === key); if (i >= 0) { cur = i; setRight(true); drawTabs(); return tabs[i]; } }
@@ -252,15 +355,16 @@
       t.el.remove(); tabs.splice(i, 1); cur = Math.min(cur, tabs.length - 1); drawTabs(); persist(); if (!force) ctx.sound("tabClose");
     };
     ctx.updateTab = () => drawTabs();
+    ctx.curTab = () => tabs[cur];
     function persist() { S.open = tabs.filter(t => tabKinds[t.kind].restore).map(t => ({kind: t.kind, ...tabKinds[t.kind].restore(t)})); save(); }
     addEventListener("beforeunload", e => { if (tabs.some(t => t.dirty)) { e.preventDefault(); e.returnValue = ""; } });
 
     /* boot */
     rail(); list(); $("page").src = ctx.curHref;
     (S.open || []).forEach(o => { try { ctx.openTab(o.kind, o); } catch (_) {} });
-    booted = true;
+    drawTabs(); booted = true;
     return {
-      openTab: ctx.openTab, go: ctx.go, setStatus: ctx.setStatus, setList, setRight, sound: ctx.sound, setMute: ctx.setMute,
+      openTab: ctx.openTab, go: ctx.go, setStatus: ctx.setStatus, setWidgets: ctx.setWidgets, setList, setRight, sound: ctx.sound, setMute: ctx.setMute,
       setHosts: hs => { cfg.hosts = hs; ctx.refresh(); drawTabs(); },
       setApps: as => { cfg.apps = as; ctx.refresh(); },
     };
@@ -327,6 +431,8 @@
   /* ------------------------------------------------------------ built-in tab kinds */
   tabKinds.term = {
     icon: ICON.term,
+    menu: {label: "Terminal", group: "b-tools", order: 10, enabled: c => !!c.terminal && c.cfg.hosts.some(h => h.terminal),
+      opts: c => { const t0 = c.curTab(); const h = (t0 && t0.host && c.cfg.hosts.find(x => x.id === t0.host && x.terminal)) || c.cfg.hosts.find(x => x.terminal); return {host: h.id}; }},
     create(t, c) {
       const h = c.cfg.hosts.find(x => x.id === t.host);
       if (!global.Terminal || !c.terminal) throw new Error("terminal tabs need xterm.js and a terminal adapter");
@@ -448,7 +554,7 @@
   function embed() { if (global.top !== global.self) document.documentElement.classList.add("rs-embed"); }
 
   global.RailShell = {
-    version: "0.1.0", mount, icons: ICON, embed, adapters: {httpFiles, ttydTerminal}, sounds: SOUNDS, playSound,
+    version: "0.1.0", mount, icons: ICON, svg, embed, adapters: {httpFiles, ttydTerminal}, sounds: SOUNDS, playSound,
     registerView: (id, v) => { viewKinds[id] = Object.assign({id}, v); },
     registerTabKind: (id, k) => { tabKinds[id] = k; },
   };

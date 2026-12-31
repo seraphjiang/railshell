@@ -14,6 +14,7 @@
 <script src="../../vendor/addon-fit.js"></script>
 <script src="../../vendor/editor.js"></script>
 <script src="../../src/railshell.js"></script>
+<script src="../tab-kinds.js"></script>
 <script>
 // Everything below is MOCK data and MOCK adapters, so the demo runs from disk
 // with no server. A real app passes nothing for `files`/`terminal` (the HTTP and
@@ -74,6 +75,26 @@ RailShell.mount(document.getElementById("app"), {
     {id: "box3", name: "box3 · stopped", group: "region-b", state: "stopped", terminal: true},
   ],
   files: mockFiles, terminal: mockTerminal,
+  newTab: [{label: "README.md", group: "a-work", order: 20, kind: "file", opts: {host: "box1", path: "/home/demo/README.md"}}],   // a fixed entry in the "+" menu
+  widgets: [
+    { // hardware: CPU / memory / disk of one box (mock numbers)
+      id: "perf", title: "System metrics", icon: RailShell.icons.pulse, every: 3000,
+      load: async () => ({cpu: Math.round(5 + Math.random() * 40), mem: [41.2 + Math.random() * 4, 123.5], dsk: [398, 4000], host: "box2", os: "Linux · 32 cores"}),
+      pill: d => [{label: "CPU", value: d.cpu + "%"}, {label: "MEM", value: Math.round(d.mem[0] / d.mem[1] * 100) + "%"}, {label: "DSK", value: Math.round(d.dsk[0] / d.dsk[1] * 100) + "%"}],
+      detail: d => ({title: "System metrics", foot: `${d.host} · ${d.os}`, rows: [
+        {label: "CPU", value: d.cpu + "%", pct: d.cpu, level: d.cpu > 80 ? "bad" : d.cpu > 60 ? "warn" : ""},
+        {label: "MEM", value: `${d.mem[0].toFixed(1)}/${d.mem[1]}GB`, pct: d.mem[0] / d.mem[1] * 100},
+        {label: "DSK", value: `${d.dsk[0]}/${d.dsk[1]}GB`, pct: d.dsk[0] / d.dsk[1] * 100}]}),
+    },
+    { // remote agent: model quota and what it can do (mock numbers)
+      id: "agent", title: "Remote agent", icon: RailShell.icons.agent, every: 10000,
+      load: async () => ({used: 66700, quota: 100000, models: [["model-a", 52100], ["model-b", 14600]], can: ["terminal", "files", "tools"], online: true}),
+      pill: d => [{value: (d.used / 1000).toFixed(1) + "K/" + d.quota / 1000 + "K", level: d.used / d.quota > 0.9 ? "bad" : d.used / d.quota > 0.7 ? "warn" : "ok"}],
+      detail: d => ({title: "Remote agent", foot: (d.online ? "online" : "offline") + " · can: " + d.can.join(", "), rows: [
+        {label: "Tokens today", value: `${d.used.toLocaleString()} / ${d.quota.toLocaleString()}`, pct: d.used / d.quota * 100, level: d.used / d.quota > 0.7 ? "warn" : "ok"},
+        ...d.models.map(([m, n]) => ({label: m, value: n.toLocaleString()}))]}),
+    },
+  ],
 });
 </script>
 </body>
