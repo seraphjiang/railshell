@@ -65,6 +65,7 @@
   };
   const tabKinds = {};
   const viewKinds = {};
+  const mainKinds = {};
 
   /* ------------------------------------------------------------ adapters */
   // Default HTTP adapters follow PROTOCOL.md. Pass your own in config to mock or re-route.
@@ -381,7 +382,20 @@
 
     /* main page (same-origin pages get the section rail) */
     ctx.curHref = S.href || cfg.home || (cfg.apps.find(a => a.embed) || {}).href || "about:blank";
-    ctx.go = href => { ctx.curHref = href; S.href = href; save(); $("page").src = href; list(); if (phone()) setList(false); };
+    /* ④ shows either the iframe page or a registered main view ("rs:<kind>/<arg>"); main views stay alive while hidden */
+    const mains = {};
+    function showMain(href) {
+      const m = /^rs:([\w-]+)(?:\/(.*))?$/.exec(href || ""), mk = m && mainKinds[m[1]];
+      Object.values(mains).forEach(x => { x.el.hidden = true; });
+      if (!mk) { $("page").hidden = false; if ($("page").getAttribute("src") !== href) $("page").src = href; return; }
+      $("page").hidden = true; $("marks").hidden = true; $("tip").classList.remove("show");
+      let x = mains[href];
+      if (!x) { const el = document.createElement("div"); el.className = "rs-mainview"; root.querySelector(".rs-main").appendChild(el);
+        x = mains[href] = {el, kind: m[1], arg: m[2] || ""}; mk.create(el, ctx, x.arg); }
+      x.el.hidden = false; if (mk.show) requestAnimationFrame(() => mk.show(x.el, ctx, x.arg));
+    }
+    ctx.closeMain = href => { const x = mains[href]; if (!x) return; const mk = mainKinds[x.kind]; if (mk.destroy) try { mk.destroy(x.el, ctx, x.arg); } catch (_) {} x.el.remove(); delete mains[href]; };
+    ctx.go = href => { ctx.curHref = href; S.href = href; save(); showMain(href); list(); if (phone()) setList(false); };
     ctx.openApp = a => a.embed ? ctx.go(a.href) : window.open(a.href, "_blank", "noopener");
     let secs = [];
     $("page").addEventListener("load", () => {
@@ -538,7 +552,8 @@
     addEventListener("beforeunload", e => { if (tabs.some(t => t.dirty)) { e.preventDefault(); e.returnValue = ""; } });
 
     /* boot */
-    rail(); list(); $("page").src = ctx.curHref;
+    if (/^rs:/.test(ctx.curHref) && !mainKinds[(/^rs:([\w-]+)/.exec(ctx.curHref) || [])[1]]) ctx.curHref = cfg.home || (cfg.apps.find(a => a.embed) || {}).href || "about:blank";
+    rail(); list(); showMain(ctx.curHref);
     (S.open || []).forEach(o => { try { ctx.openTab(o.kind, o); } catch (_) {} });
     drawTabs(); booted = true;
     return {
@@ -735,5 +750,6 @@
     version: "0.1.0", mount, icons: ICON, svg, embed, adapters: {httpFiles, ttydTerminal}, sounds: SOUNDS, playSound,
     registerView: (id, v) => { viewKinds[id] = Object.assign({id}, v); },
     registerTabKind: (id, k) => { tabKinds[id] = k; },
+    registerMain: (id, k) => { mainKinds[id] = k; },   /* ctx.go("rs:id/arg") shows it in ④ */
   };
 })(window);

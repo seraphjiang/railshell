@@ -27,7 +27,22 @@ for (const scheme of ["dark", "light"]) {
     AudioContext.prototype.createOscillator = function () { window.__tones++; return f.call(this); }; });
   await page.goto(url);
   await page.waitForTimeout(400);
-  ok(await page.locator(".rs-rail button").count() === 3, `${scheme}: 3 rail views`);
+  ok(await page.locator(".rs-rail button").count() === 4, `${scheme}: 4 rail views (chat first)`);
+  // top-level chat (opt-in extension) is the home page
+  ok(await page.locator(".rs-mainview:not([hidden]) .rs-chat.main").count() === 1, `${scheme}: chat opens in the main area`);
+  await page.click(".rs-mainview:not([hidden]) .rs-chat-in");
+  await page.keyboard.type("hi there"); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
+  ok(await page.locator(".rs-mainview:not([hidden]) .rs-chat-think").isVisible(), `${scheme}: chat shows Thinking`);
+  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-chat.png")});
+  await page.waitForTimeout(1800);
+  ok((await page.locator(".rs-mainview:not([hidden]) .rs-chat-m.bot").innerText()).includes("You said"), `${scheme}: chat streams reply`);
+  ok((await page.locator('.rs-list [data-chat]').allInnerTexts()).some(x => x.includes("hi there")), `${scheme}: chat listed by first message`);
+  await page.click('.rs-list [data-chat="new"]'); await page.waitForTimeout(150);
+  ok(await page.locator(".rs-mainview:not([hidden]) .rs-chat-empty").count() === 1, `${scheme}: new chat is empty`);
+  await page.click('.rs-list [data-chat]:has-text("hi there")'); await page.waitForTimeout(150);
+  ok((await page.locator(".rs-mainview:not([hidden]) .rs-chat-m.user").innerText()) === "hi there", `${scheme}: switch back keeps history`);
+  // back to an embedded page
+  await page.click('[data-view="apps"]'); await page.click('[data-app="0"]'); await page.waitForTimeout(500);
   ok((await page.locator(".rs-marks i").count()) >= 3, `${scheme}: section marks on same-origin page`);
   await page.hover(".rs-marks i:nth-child(2)");
   await page.waitForTimeout(200);
@@ -53,7 +68,7 @@ for (const scheme of ["dark", "light"]) {
   // "+" new-tab menu with example kinds
   await page.click("[data-newtab]"); await page.waitForTimeout(150);
   const items = await page.locator('[data-rs="newmenu"] .rs-mi').allInnerTexts();
-  ok(["Chat", "Notes", "Terminal", "Preview", "Logs", "Timer", "README.md"].every(x => items.includes(x)), `${scheme}: + menu lists kinds (${items.join(", ")})`);
+  ok(["Notes", "Terminal", "Preview", "Logs", "Timer", "README.md"].every(x => items.includes(x)), `${scheme}: + menu lists kinds (${items.join(", ")})`);
   if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-newtab.png")});
   await page.click('[data-rs="newmenu"] .rs-mi:has-text("Logs")'); await page.waitForTimeout(1600);
   ok((await page.locator(".rs-pane.on .rs-ex-logs").innerText()).includes("request"), `${scheme}: logs tab streams`);
@@ -111,13 +126,6 @@ for (const scheme of ["dark", "light"]) {
   await page.keyboard.press("Enter");
   const lw2 = await page.evaluate(() => parseInt(getComputedStyle(document.querySelector(".rs-list-in")).width, 10));
   ok(Math.abs(lw2 - 232) < 5, `${scheme}: lsplit Enter resets to default (${lw2})`);
-  // chat extension
-  await page.click("[data-newtab]"); await page.click('[data-rs="newmenu"] .rs-mi:has-text("Chat")'); await page.waitForTimeout(150);
-  await page.keyboard.type("hi there"); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
-  ok(await page.locator(".rs-pane.on .rs-chat-think").isVisible(), `${scheme}: chat shows Thinking`);
-  if (scheme === "dark") await page.screenshot({path: path.join(OUT, "shell-chat.png")});
-  await page.waitForTimeout(1800);
-  ok((await page.locator(".rs-pane.on .rs-chat-m.bot").innerText()).includes("You said"), `${scheme}: chat streams reply`);
   // focus mode
   await page.click('[data-rs="tFocus"]'); await page.waitForTimeout(350);
   ok(await page.locator(".rs-frame.nolist.noright").count() === 1, `${scheme}: focus hides list and panel`);

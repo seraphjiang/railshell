@@ -106,6 +106,8 @@
 .rs-crumb{padding:2px 12px 6px;color:var(--rs-muted);font-size:11px;direction:rtl;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rs-pad{padding:10px 12px;color:var(--rs-muted)}
 .rs-main{position:relative;min-width:0;background:var(--rs-bg)}
+.rs-page[hidden],.rs-mainview[hidden]{display:none}
+.rs-mainview{position:absolute;inset:0;overflow:hidden;background:var(--rs-bg)}
 .rs-page{border:0;width:100%;height:100%;display:block;background:var(--rs-bg)}
 /* section marks (scroll rail over the main page) */
 .rs-marks{position:absolute;left:6px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:5px;padding:6px 4px;z-index:5}

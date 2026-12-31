@@ -109,7 +109,13 @@ Not loaded by default. Add the script, then enable it.
 
 | File | Enable | Gives |
 |---|---|---|
-| `extensions/chat.js` | `RailShell.enableChat({title, placeholder, tips, send})` | A **Chat** tab kind: message log, "Thinking… Tip:" line, composer (Enter sends, Shift+Enter new line, Esc/stop cancels). `send(text, {history, signal, onToken})` is your backend: stream with `onToken()` or return a string. |
+| `extensions/chat.js` | `RailShell.enableChat({place, title, placeholder, tips, storageKey, send})` before mount; with `place: "main"` (default) add `"chat"` to `views` | **Top level** (default): a Chats view in ② with New chat and past conversations (kept in localStorage), the chat fills ④; open with `shell.go("rs:chat/new")`. `place: "tab"` makes it a Chat tab kind in the "+" menu instead. Both have: message log, "Thinking… Tip:" line, composer (Enter sends, Shift+Enter new line, Esc/stop cancels). `send(text, {history, signal, onToken})` is your backend: stream with `onToken()` or return a string. |
+
+### Main views
+
+④ shows an embedded page, or a **main view** an extension registers:
+`RailShell.registerMain(id, {create(el, ctx, arg), show?, destroy?})`, opened with `ctx.go("rs:<id>/<arg>")`.
+Main views stay alive while hidden (switching back keeps state); `ctx.closeMain(href)` destroys one.
 
 ## 5. Pages inside ④
 

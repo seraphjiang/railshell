@@ -64,7 +64,7 @@ const mockTerminal = {  // a tiny fake shell, so the tab shows something
 };
 // opt-in chat extension with a mock streaming backend
 RailShell.enableChat({
-  title: "Chat", placeholder: "Message the demo bot… (/command · @file)",
+  place: "main", title: "Chat", storageKey: "railshell-demo-chat", placeholder: "Message the demo bot… (/command · @file)",
   tips: ["Hide distractions with Focus mode (Ctrl+.)", "Dock the panel left, right or bottom from the ⋯ menu.", "Ctrl+K runs any command."],
   async send(text, {signal, onToken}) {
     const reply = `You said: "${text}". This is a mock reply streamed word by word. Plug your own model in send().`;
@@ -74,6 +74,7 @@ RailShell.enableChat({
 });
 const shell = RailShell.mount(document.getElementById("app"), {
   brand: "railshell demo", user: "demo-user", storageKey: "railshell-demo",
+  views: ["chat", "apps", "terminals", "files"], home: "rs:chat/new",   // chat is top level (opt-in extension)
   status: [{text: "2 hosts up"}, {text: "today $1.20", title: "mock"}],
   apps: [
     {name: "Home", group: "Main", what: "embedded page", href: "pages/home.html", embed: true},
@@ -108,8 +109,6 @@ const shell = RailShell.mount(document.getElementById("app"), {
     },
   ],
 });
-// first visit: open the chat tab so the opt-in extension is easy to find
-if (!localStorage.getItem("railshell-demo-chat-shown")) { localStorage.setItem("railshell-demo-chat-shown", "1"); shell.openTab("chat", {}); }
 // seed a few notifications once (they persist in this browser)
 if (!shell.notifications.list().length) {
   const h = 3600e3, d = 24 * h;
