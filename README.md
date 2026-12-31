@@ -4,6 +4,8 @@ A five-zone app shell for internal tools: **top bar · icon rail · list · main
 Terminals, file editing (edit / preview / review) and your own panels open as tabs next to the page you are reading.
 Plain JS and CSS, no framework.
 
+**Live demo:** [seraphjiang.github.io/railshell](https://seraphjiang.github.io/railshell/)
+
 ![railshell in dark mode](docs/img/shell-dark.png)
 
 | | |
