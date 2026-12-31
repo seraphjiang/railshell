@@ -108,6 +108,8 @@ const shell = RailShell.mount(document.getElementById("app"), {
     },
   ],
 });
+// first visit: open the chat tab so the opt-in extension is easy to find
+if (!localStorage.getItem("railshell-demo-chat-shown")) { localStorage.setItem("railshell-demo-chat-shown", "1"); shell.openTab("chat", {}); }
 // seed a few notifications once (they persist in this browser)
 if (!shell.notifications.list().length) {
   const h = 3600e3, d = 24 * h;
