@@ -1,0 +1,25 @@
+{
+  "name": "railshell",
+  "version": "0.1.0",
+  "description": "A five-zone app shell: top bar, icon rail, list, main page, tabbed right panel with terminal and file tabs. No framework.",
+  "license": "MIT",
+  "main": "src/railshell.js",
+  "style": "src/railshell.css",
+  "files": [
+    "src",
+    "vendor",
+    "adapters",
+    "server",
+    "SPEC.md",
+    "PROTOCOL.md",
+    "AGENTS.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "smoke": "node tools/smoke.mjs",
+    "build:editor": "esbuild adapters/editor-entry.js --bundle --minify --format=iife --legal-comments=eof --outfile=vendor/editor.js"
+  },
+  "devDependencies": {
+    "playwright": "1.57"
+  }
+}

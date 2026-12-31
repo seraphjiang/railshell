@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" font-family="system-ui,sans-serif" font-size="14">
+  <rect width="960" height="520" fill="#0f1013"/>
+  <g fill="#17181c" stroke="#2a2c32">
+    <rect x="10" y="10" width="940" height="44" rx="8"/>
+    <rect x="10" y="64" width="52" height="446" rx="8"/>
+    <rect x="70" y="64" width="210" height="446" rx="8"/>
+    <rect x="288" y="64" width="300" height="446" rx="8" stroke="#8aa6ff" stroke-width="2"/>
+    <rect x="602" y="64" width="348" height="446" rx="8"/>
+  </g>
+  <rect x="592" y="64" width="4" height="446" rx="2" fill="#8aa6ff" opacity=".6"/>
+  <g fill="#e7e7e5" font-weight="650">
+    <text x="24" y="38">① Top bar</text><text x="400" y="38" fill="#9a9fab" font-weight="400">[ Ctrl+K command ]</text>
+    <text x="770" y="38" fill="#9a9fab" font-weight="400">status · user · ⧉</text>
+    <text x="22" y="92">②</text><text x="84" y="92">③ List</text><text x="302" y="92">④ Main page</text><text x="616" y="92">⑤ Right panel</text>
+  </g>
+  <g fill="#9a9fab" font-size="12">
+    <text x="84" y="116">grouped items of</text><text x="84" y="132">the current view</text>
+    <text x="302" y="116">your page, same-origin iframe</text><text x="302" y="132">chrome hidden when embedded</text>
+    <g fill="#9a9fab"><rect x="296" y="250" width="12" height="2"/><rect x="296" y="258" width="20" height="2" fill="#e7e7e5"/><rect x="296" y="266" width="12" height="2"/><rect x="296" y="274" width="12" height="2"/></g>
+    <text x="322" y="266">section marks</text>
+    <text x="22" y="120">rail</text>
+  </g>
+  <g font-size="12">
+    <rect x="612" y="104" width="78" height="24" rx="6" fill="#0f1013" stroke="#2a2c32"/><text x="622" y="121" fill="#e7e7e5">⌨ box1</text>
+    <rect x="696" y="104" width="100" height="24" rx="6" fill="#232b45" stroke="#8aa6ff"/><text x="706" y="121" fill="#e7e7e5">✎ README.md ●</text>
+    <text x="808" y="121" fill="#8aa6ff">＋</text>
+    <rect x="612" y="138" width="328" height="362" rx="6" fill="#101114"/>
+    <text x="624" y="162" fill="#9a9fab">Edit · Preview · Review          Save</text>
+    <text x="624" y="190" fill="#1f9d55" font-family="ui-monospace,monospace">+ added line</text>
+  </g>
+  <g fill="#e7e7e5" font-size="18" text-anchor="middle"><text x="36" y="130">▦</text><text x="36" y="166">⌨</text><text x="36" y="202">🗀</text></g>
+</svg>

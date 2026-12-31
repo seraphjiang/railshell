@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>railshell demo</title>
+<link rel="stylesheet" href="../../vendor/xterm.css">
+<link rel="stylesheet" href="../../src/railshell.css">
+<style>html,body{height:100%;margin:0}</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="../../vendor/xterm.js"></script>
+<script src="../../vendor/addon-fit.js"></script>
+<script src="../../vendor/editor.js"></script>
+<script src="../../src/railshell.js"></script>
+<script>
+// Everything below is MOCK data and MOCK adapters, so the demo runs from disk
+// with no server. A real app passes nothing for `files`/`terminal` (the HTTP and
+// ttyd adapters from PROTOCOL.md are the defaults) and loads apps/hosts from its API.
+const fs = {
+  "/home/demo": {dir: true},
+  "/home/demo/README.md": {text: "# Demo box\n\nThis file lives in **memory**.\n\n- Edit it\n- Switch to *Preview*\n- Then *Review* your change\n"},
+  "/home/demo/app.py": {text: "def hello(name):\n    return f\"hello {name}\"\n"},
+  "/home/demo/site": {dir: true},
+  "/home/demo/site/index.html": {text: "<h1>Hello</h1>\n<p>Rendered in a sandboxed iframe.</p>\n"},
+  "/home/demo/config.json": {text: '{"workers": 4, "debug": false}\n'},
+};
+const sha = s => String([...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7));
+const mockFiles = {
+  async list(host, path) {
+    const p = path === "~" ? "/home/demo" : path.replace(/\/$/, "");
+    if (!fs[p] || !fs[p].dir) throw new Error("not a folder");
+    const entries = Object.keys(fs).filter(k => k !== p && k.startsWith(p + "/") && !k.slice(p.length + 1).includes("/"))
+      .map(k => ({name: k.slice(p.length + 1), dir: !!fs[k].dir, size: (fs[k].text || "").length, mtime: 0}));
+    return {path: p, parent: p === "/home/demo" ? null : p.slice(0, p.lastIndexOf("/")), entries};
+  },
+  async read(host, path) { const f = fs[path]; if (!f || f.dir) throw new Error("not found"); return {path, sha: sha(f.text), text: f.text}; },
+  async write(host, path, text, base) {
+    if (sha(fs[path].text) !== base) throw Object.assign(new Error("changed"), {status: 409});
+    fs[path + ".bak"] = {text: fs[path].text}; fs[path] = {text}; return {path, sha: sha(text)};
+  },
+  rawUrl: () => "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="100%" height="100%" fill="#2f5bd3"/><text x="50%" y="55%" fill="#fff" font-size="28" text-anchor="middle" font-family="sans-serif">preview</text></svg>'),
+};
+const mockTerminal = {  // a tiny fake shell, so the tab shows something
+  connect(host, term, on) {
+    let line = ""; const prompt = () => term.write(`\r\n\x1b[32mdemo@${host}\x1b[0m:~$ `);
+    setTimeout(() => { on.open(); term.write(`Connected to ${host} (mock). Try: ls, date, whoami`); prompt(); }, 150);
+    return {
+      input(s) {
+        for (const ch of s) {
+          if (ch === "\r") { const c = line.trim(); line = "";
+            term.write("\r\n" + ({ls: "README.md  app.py  config.json  site/", whoami: "demo", date: new Date().toString()}[c] ?? (c ? `${c}: command not found` : "")));
+            prompt(); }
+          else if (ch === "\x7f") { if (line) { line = line.slice(0, -1); term.write("\b \b"); } }
+          else { line += ch; term.write(ch); }
+        }
+      },
+      resize() {}, close() {},
+    };
+  },
+};
+RailShell.mount(document.getElementById("app"), {
+  brand: "railshell demo", user: "demo-user", storageKey: "railshell-demo",
+  status: [{text: "2 hosts up"}, {text: "today $1.20", title: "mock"}],
+  apps: [
+    {name: "Home", group: "Main", what: "embedded page", href: "pages/home.html", embed: true},
+    {name: "Usage", group: "Main", what: "embedded page", href: "pages/usage.html", embed: true},
+    {name: "Docs", group: "Links", what: "opens a new window", href: "https://example.com/", embed: false},
+  ],
+  hosts: [
+    {id: "box1", name: "box1 · build", group: "region-a", state: "running", terminal: true, files: true, home: "/home/demo"},
+    {id: "box2", name: "box2 · gpu", group: "region-b", state: "running", terminal: true, files: true, home: "/home/demo"},
+    {id: "box3", name: "box3 · stopped", group: "region-b", state: "stopped", terminal: true},
+  ],
+  files: mockFiles, terminal: mockTerminal,
+});
+</script>
+</body>
+</html>

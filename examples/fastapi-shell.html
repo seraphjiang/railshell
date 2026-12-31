@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>shell</title>
+<link rel="stylesheet" href="/static/vendor/xterm.css">
+<link rel="stylesheet" href="/static/src/railshell.css">
+<style>html,body{height:100%;margin:0}</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="/static/vendor/xterm.js"></script>
+<script src="/static/vendor/addon-fit.js"></script>
+<script src="/static/vendor/editor.js"></script>
+<script src="/static/src/railshell.js"></script>
+<script>
+// Real wiring: no mock adapters, so railshell uses the HTTP file adapter
+// (/api/fs/...) and the ttyd adapter (/ws/term/...) from PROTOCOL.md.
+fetch("/api/shell", {credentials: "same-origin"}).then(r => r.json()).then(j => {
+  const shell = RailShell.mount(document.getElementById("app"), {
+    brand: "my shell", user: j.user, apps: j.apps, hosts: j.hosts,
+    views: j.admin ? ["apps", "terminals", "files"] : ["apps"],
+  });
+  setInterval(() => fetch("/api/shell").then(r => r.json()).then(x => shell.setHosts(x.hosts)), 30000);
+});
+</script>
+</body>
+</html>

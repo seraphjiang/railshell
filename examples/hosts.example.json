@@ -1,0 +1,14 @@
+{
+  "apps": [
+    {"name": "Dashboard", "group": "Main", "what": "your own page, same origin", "href": "/dashboard", "embed": true},
+    {"name": "Docs", "group": "Links", "what": "opens a new window", "href": "https://example.com/docs", "embed": false}
+  ],
+  "hosts": [
+    {"id": "box1", "name": "box1 · build", "group": "region-a", "home": "/home/dev",
+     "ttyd": "ws://10.0.0.10:7681/ws",
+     "fsapi": "http://10.0.0.10:8301/fs-api", "fsapi_token_env": "BOX1_FSAPI_TOKEN"},
+    {"id": "box2", "name": "box2 · gpu", "group": "region-b", "home": "/home/dev",
+     "ttyd": "wss://box2.example.com/term/ws", "ttyd_key_env": "BOX2_KEY",
+     "fsapi": "https://box2.example.com/fs-api", "fsapi_token_env": "BOX2_KEY"}
+  ]
+}

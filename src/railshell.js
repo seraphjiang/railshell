@@ -1,0 +1,419 @@
+/*! railshell v0.1.0 — five-zone app shell (top bar, rail, list, main, tabbed right panel). MIT.
+ *
+ *   const shell = RailShell.mount(document.getElementById("app"), config);
+ *
+ * No dependencies. Optional: xterm.js (window.Terminal + window.FitAddon) for
+ * terminal tabs, and an editor bundle exposing window.RSEditor (see
+ * adapters/editor-entry.js) for file tabs; without it file tabs use a textarea.
+ * See SPEC.md for the design contract and PROTOCOL.md for the server side.
+ */
+(function (global) {
+  "use strict";
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const size = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+  const svg = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    apps: svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
+    term: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>'),
+    files: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+    file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
+    media: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-8 8"/>'),
+    list: svg('<path d="M4 6h16M4 12h16M4 18h16"/>'),
+    panel: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/>'),
+    folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  };
+  const tabKinds = {};
+  const viewKinds = {};
+
+  /* ------------------------------------------------------------ adapters */
+  // Default HTTP adapters follow PROTOCOL.md. Pass your own in config to mock or re-route.
+  const httpFiles = (base, headers) => {
+    const get = (host, op, path) => fetch(`${base}/${encodeURIComponent(host)}/${op}?path=${encodeURIComponent(path)}`, {credentials: "same-origin"})
+      .then(async r => { const j = await r.json().catch(() => ({error: "HTTP " + r.status})); if (!r.ok) throw Object.assign(new Error(j.error || r.status), {status: r.status}); return j; });
+    return {
+      list: (host, path) => get(host, "list", path),
+      read: (host, path) => get(host, "read", path),
+      rawUrl: (host, path) => `${base}/${encodeURIComponent(host)}/raw?path=${encodeURIComponent(path)}`,
+      write: async (host, path, text, baseSha) => {
+        const r = await fetch(`${base}/${encodeURIComponent(host)}/write`, {method: "POST", credentials: "same-origin",
+          headers: {"Content-Type": "application/json", ...headers}, body: JSON.stringify({path, text, base_sha: baseSha})});
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw Object.assign(new Error(j.error || r.status), {status: r.status});
+        return j;
+      },
+    };
+  };
+  // ttyd WebSocket protocol: '0'+data input/output, '1'+JSON resize / title.
+  const ttydTerminal = urlFor => ({
+    connect(hostId, term, on) {
+      const ws = new WebSocket(urlFor(hostId), ["tty"]);
+      ws.binaryType = "arraybuffer";
+      const send = s => { if (ws.readyState === 1) ws.send(enc.encode(s)); };
+      ws.onopen = () => { on.open(); ws.send(enc.encode(JSON.stringify({AuthToken: "", columns: term.cols, rows: term.rows}))); };
+      ws.onmessage = e => {
+        const d = typeof e.data === "string" ? enc.encode(e.data) : new Uint8Array(e.data);
+        if (d[0] === 48) term.write(d.subarray(1)); else if (d[0] === 49) on.title(dec.decode(d.subarray(1)));
+      };
+      ws.onclose = () => on.close();
+      return {input: s => send("0" + s), resize: (cols, rows) => send("1" + JSON.stringify({columns: cols, rows})), close: () => ws.close()};
+    },
+  });
+
+  /* ------------------------------------------------------------ mount */
+  function mount(root, cfg) {
+    cfg = Object.assign({
+      brand: "app", user: "", storageKey: "railshell", apps: [], hosts: [], views: ["apps", "terminals", "files"],
+      home: null, status: [], writeHeaders: {"X-Shell": "1"}, phoneWidth: 760,
+    }, cfg);
+    const files = cfg.files === undefined ? httpFiles(cfg.filesBase || "/api/fs", cfg.writeHeaders) : cfg.files;
+    const terminal = cfg.terminal === undefined ? ttydTerminal(id => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/term/${encodeURIComponent(id)}`) : cfg.terminal;
+    const S = (() => { try { return JSON.parse(localStorage.getItem(cfg.storageKey) || "{}"); } catch (_) { return {}; } })();
+    const save = () => { try { localStorage.setItem(cfg.storageKey, JSON.stringify(S)); } catch (_) {} };
+    const phone = () => matchMedia(`(max-width:${cfg.phoneWidth}px)`).matches;
+
+    root.classList.add("rs");
+    root.innerHTML = `
+<div class="rs-top">
+  <button class="rs-ib" data-rs="tList" title="List (Ctrl+B)" aria-label="Toggle list" aria-pressed="true">${ICON.list}</button>
+  <span class="rs-brand">${esc(cfg.brand)}</span>
+  <div class="rs-cmdwrap"><input class="rs-cmd" data-rs="cmd" placeholder="Ctrl+K  search apps, hosts…" autocomplete="off" aria-label="Command"><div class="rs-hits" data-rs="hits" hidden role="listbox"></div></div>
+  <span data-rs="status"></span><span class="rs-user">${esc(cfg.user)}</span>
+  <button class="rs-ib" data-rs="tRight" title="Right panel (Ctrl+J)" aria-label="Toggle right panel" aria-pressed="true">${ICON.panel}</button>
+</div>
+<div class="rs-frame" data-rs="frame">
+  <nav class="rs-rail" data-rs="rail" aria-label="Views"></nav>
+  <aside class="rs-list"><div class="rs-list-in" data-rs="list"></div></aside>
+  <section class="rs-main"><iframe class="rs-page" data-rs="page" title="page"></iframe><div class="rs-marks" data-rs="marks" hidden></div><div class="rs-tip" data-rs="tip"></div></section>
+  <div class="rs-split" data-rs="split" title="Drag to resize" role="separator" aria-orientation="vertical"></div>
+  <aside class="rs-right" aria-label="Tabs"><div class="rs-tabs" data-rs="tabs" role="tablist"></div><div class="rs-panes" data-rs="panes"><div class="rs-empty" data-rs="empty">No open tabs.</div></div></aside>
+</div>`;
+    const $ = k => root.querySelector(`[data-rs="${k}"]`);
+    const frame = $("frame");
+    const ctx = {cfg, S, save, esc, size, files, terminal, phone, root, $};
+
+    /* smooth hide: grid tracks animate; content fades */
+    function setList(on) { frame.classList.toggle("nolist", !on); $("tList").setAttribute("aria-pressed", on); S.list = on; save(); }
+    function setRight(on) { frame.classList.toggle("noright", !on); $("tRight").setAttribute("aria-pressed", on); S.right = on; save(); setTimeout(fitCur, 280); }
+    ctx.setList = setList; ctx.setRight = setRight;
+    if (S.w) frame.style.setProperty("--rs-right", S.w);
+    setList(phone() ? false : S.list !== false); setRight(phone() ? false : S.right !== false);
+    $("tList").onclick = () => setList(frame.classList.contains("nolist"));
+    $("tRight").onclick = () => setRight(frame.classList.contains("noright"));
+    frame.addEventListener("transitionend", e => { if (e.propertyName === "grid-template-columns") fitCur(); });
+    $("split").addEventListener("pointerdown", e => {
+      e.preventDefault(); frame.classList.add("dragging"); $("page").style.pointerEvents = "none";
+      const right = frame.getBoundingClientRect().right;
+      const move = ev => { frame.style.setProperty("--rs-right", Math.min(Math.max(right - ev.clientX, 260), innerWidth * .75) + "px"); fitCur(); };
+      const up = () => { frame.classList.remove("dragging"); $("page").style.pointerEvents = ""; S.w = frame.style.getPropertyValue("--rs-right"); save();
+        removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+      addEventListener("pointermove", move); addEventListener("pointerup", up);
+    });
+
+    /* status pills */
+    ctx.setStatus = pills => { $("status").innerHTML = (pills || []).map(p => `<span class="rs-pill" title="${esc(p.title || "")}">${esc(p.text)}</span>`).join(" "); };
+    ctx.setStatus(cfg.status);
+
+    /* rail + list */
+    let view = cfg.views.includes(S.view) ? S.view : cfg.views[0];
+    const views = () => cfg.views.map(id => viewKinds[id]).filter(v => v && (!v.enabled || v.enabled(ctx)));
+    function rail() {
+      $("rail").innerHTML = views().map(v => `<button title="${esc(v.title)}" aria-label="${esc(v.title)}" aria-pressed="${v.id === view}" data-view="${v.id}">${v.icon}${v.badge && v.badge(ctx) ? '<span class="rs-badge"></span>' : ""}</button>`).join("");
+    }
+    function list() { const v = viewKinds[view]; if (v) v.render($("list"), ctx); }
+    ctx.refresh = () => { rail(); list(); };
+    $("rail").addEventListener("click", e => {
+      const b = e.target.closest("[data-view]"); if (!b) return;
+      const same = b.dataset.view === view; view = b.dataset.view; S.view = view; save(); rail(); list();
+      if (same || phone()) setList(frame.classList.contains("nolist")); else setList(true);
+    });
+    $("list").addEventListener("click", e => { const v = viewKinds[view]; if (v && v.click) v.click(e, ctx); });
+
+    /* main page (same-origin pages get the section rail) */
+    ctx.curHref = S.href || cfg.home || (cfg.apps.find(a => a.embed) || {}).href || "about:blank";
+    ctx.go = href => { ctx.curHref = href; S.href = href; save(); $("page").src = href; list(); if (phone()) setList(false); };
+    ctx.openApp = a => a.embed ? ctx.go(a.href) : window.open(a.href, "_blank", "noopener");
+    let secs = [];
+    $("page").addEventListener("load", () => {
+      let doc = null; try { doc = $("page").contentDocument; } catch (_) {}
+      secs = doc ? [...doc.querySelectorAll(cfg.sectionSelector || "main h1, main h2, [data-rs-section]")] : [];
+      $("marks").hidden = secs.length < 3;
+      $("marks").innerHTML = secs.map((_, i) => `<i data-sec="${i}"></i>`).join("");
+      if (doc) {
+        doc.addEventListener("scroll", mark, {passive: true});
+        doc.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && "kbj".includes(e.key.toLowerCase())) { e.preventDefault(); keys(e); } });
+      }
+      mark();
+    });
+    const curSec = () => { let c = 0; secs.forEach((s, i) => { if (s.getBoundingClientRect().top < 120) c = i; }); return c; };
+    function mark() { const c = curSec(); [...$("marks").children].forEach((m, i) => m.classList.toggle("on", i === c)); }
+    $("marks").addEventListener("mousemove", e => {
+      const m = e.target.closest("[data-sec]"); if (!m) return;
+      const i = +m.dataset.sec, t = s => s ? esc(s.textContent.trim()) : "";
+      const r = m.getBoundingClientRect(), base = $("page").getBoundingClientRect();
+      $("tip").innerHTML = (secs[i - 1] ? `<div>#${i} ${t(secs[i - 1])}</div>` : "") + `<div class="cur">#${i + 1} ${t(secs[i])}</div>` +
+        (secs[i + 1] ? `<div>#${i + 2} ${t(secs[i + 1])}</div>` : "") + `<div class="foot">Section ${i + 1} of ${secs.length}</div>`;
+      $("tip").style.top = Math.max(8, r.top - base.top - 30) + "px"; $("tip").classList.add("show");
+    });
+    $("marks").addEventListener("mouseleave", () => $("tip").classList.remove("show"));
+    $("marks").addEventListener("click", e => { const m = e.target.closest("[data-sec]"); if (m) secs[+m.dataset.sec].scrollIntoView({behavior: "smooth", block: "start"}); });
+
+    /* command box */
+    let hits = [], hsel = 0;
+    function search(q) {
+      q = q.trim().toLowerCase();
+      const all = [...cfg.apps.map(a => ({label: a.name, sub: a.group || "", run: () => ctx.openApp(a)})),
+        ...cfg.hosts.filter(h => h.terminal).map(h => ({label: "terminal " + h.id, sub: h.state || "", run: () => ctx.openTab("term", {host: h.id})})),
+        ...(cfg.commands || [])];
+      hits = q ? all.filter(x => (x.label + " " + x.sub).toLowerCase().includes(q)).slice(0, 8) : []; hsel = 0; drawHits();
+    }
+    function drawHits() { $("hits").hidden = !hits.length; $("hits").innerHTML = hits.map((x, i) => `<div class="rs-hit${i === hsel ? " sel" : ""}" role="option" data-hit="${i}">${esc(x.label)}<small>${esc(x.sub)}</small></div>`).join(""); }
+    const cmd = $("cmd");
+    cmd.addEventListener("input", e => search(e.target.value));
+    cmd.addEventListener("keydown", e => {
+      if (e.key === "ArrowDown") { hsel = Math.min(hsel + 1, hits.length - 1); drawHits(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { hsel = Math.max(hsel - 1, 0); drawHits(); e.preventDefault(); }
+      else if (e.key === "Enter" && hits[hsel]) { hits[hsel].run(); cmd.value = ""; search(""); cmd.blur(); }
+      else if (e.key === "Escape") { cmd.value = ""; search(""); cmd.blur(); }
+    });
+    $("hits").addEventListener("mousedown", e => { const h = e.target.closest("[data-hit]"); if (h) { e.preventDefault(); hits[+h.dataset.hit].run(); cmd.value = ""; search(""); } });
+    cmd.addEventListener("blur", () => setTimeout(() => { $("hits").hidden = true; }, 100));
+    function keys(e) {
+      const k = e.key.toLowerCase();
+      if (k === "k") { e.preventDefault(); cmd.focus(); }
+      else if (k === "b") { e.preventDefault(); setList(frame.classList.contains("nolist")); }
+      else if (k === "j") { e.preventDefault(); setRight(frame.classList.contains("noright")); }
+    }
+    addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && "kbj".includes(e.key.toLowerCase())) keys(e); });
+
+    /* right panel: tabs of registered kinds */
+    const tabs = []; let cur = -1;
+    function drawTabs() {
+      $("tabs").innerHTML = tabs.map((t, i) => `<div class="rs-tab${i === cur ? " on" : ""}" role="tab" aria-selected="${i === cur}" data-tab="${i}" title="${esc(t.title)}">${tabKinds[t.kind].icon} ${esc(t.label)}${t.dirty ? ' <span class="rs-dirty">●</span>' : ""}<button class="x" data-close="${i}" aria-label="Close">×</button></div>`).join("") +
+        (cfg.hosts.some(h => h.terminal) && terminal ? `<button class="rs-tab add" data-newterm="1" title="New terminal" aria-label="New terminal">＋</button>` : "");
+      tabs.forEach((t, i) => t.el.classList.toggle("on", i === cur));
+      $("empty").style.display = tabs.length ? "none" : "";
+      const t = tabs[cur]; const k = t && tabKinds[t.kind];
+      if (k && k.show) requestAnimationFrame(() => k.show(t, ctx));
+    }
+    function fitCur() { const t = tabs[cur]; const k = t && tabKinds[t.kind]; if (k && k.fit) try { k.fit(t, ctx); } catch (_) {} }
+    addEventListener("resize", fitCur);
+    $("tabs").addEventListener("click", e => {
+      const c = e.target.closest("[data-close]"); if (c) { e.stopPropagation(); ctx.closeTab(+c.dataset.close); return; }
+      const t = e.target.closest("[data-tab]"); if (t) { cur = +t.dataset.tab; drawTabs(); return; }
+      if (e.target.closest("[data-newterm]")) { const t0 = tabs[cur]; const h = (t0 && t0.host && cfg.hosts.find(x => x.id === t0.host && x.terminal)) || cfg.hosts.find(x => x.terminal); ctx.openTab("term", {host: h.id}); }
+    });
+    ctx.openTab = (kind, opts) => {
+      const k = tabKinds[kind]; if (!k) throw new Error("unknown tab kind " + kind);
+      if (k.key) { const key = k.key(opts); const i = tabs.findIndex(t => t.kind === kind && t.key === key); if (i >= 0) { cur = i; setRight(true); drawTabs(); return tabs[i]; } }
+      const el = document.createElement("div"); el.className = "rs-pane"; $("panes").appendChild(el);
+      const t = Object.assign({kind, el, label: kind, title: kind, dirty: false, key: k.key ? k.key(opts) : null}, opts);
+      tabs.push(t); cur = tabs.length - 1; setRight(true);
+      Promise.resolve(k.create(t, ctx)).then(() => { drawTabs(); persist(); }).catch(err => { ctx.closeTab(tabs.indexOf(t), true); alert(err.message || err); });
+      drawTabs(); return t;
+    };
+    ctx.closeTab = (i, force) => {
+      const t = tabs[i]; if (!t) return; const k = tabKinds[t.kind];
+      if (!force && t.dirty && !confirm(`${t.label} has unsaved changes. Close anyway?`)) return;
+      if (k.destroy) try { k.destroy(t, ctx); } catch (_) {}
+      t.el.remove(); tabs.splice(i, 1); cur = Math.min(cur, tabs.length - 1); drawTabs(); persist();
+    };
+    ctx.updateTab = () => drawTabs();
+    function persist() { S.open = tabs.filter(t => tabKinds[t.kind].restore).map(t => ({kind: t.kind, ...tabKinds[t.kind].restore(t)})); save(); }
+    addEventListener("beforeunload", e => { if (tabs.some(t => t.dirty)) { e.preventDefault(); e.returnValue = ""; } });
+
+    /* boot */
+    rail(); list(); $("page").src = ctx.curHref;
+    (S.open || []).forEach(o => { try { ctx.openTab(o.kind, o); } catch (_) {} });
+    return {
+      openTab: ctx.openTab, go: ctx.go, setStatus: ctx.setStatus, setList, setRight,
+      setHosts: hs => { cfg.hosts = hs; ctx.refresh(); drawTabs(); },
+      setApps: as => { cfg.apps = as; ctx.refresh(); },
+    };
+  }
+
+  /* ------------------------------------------------------------ built-in views */
+  viewKinds.apps = {
+    id: "apps", icon: ICON.apps, title: "Apps",
+    render(el, c) {
+      const groups = [...new Set(c.cfg.apps.map(a => a.group || ""))];
+      el.innerHTML = `<div class="rs-h">Apps · ${c.cfg.apps.length}</div>` + groups.map(g => (g ? `<div class="rs-grp">${esc(g)}</div>` : "") +
+        c.cfg.apps.map((a, i) => [a, i]).filter(([a]) => (a.group || "") === g).map(([a, i]) => `<div class="rs-it${a.embed && a.href === c.curHref ? " on" : ""}" data-app="${i}">
+          <div class="t">${esc(a.name)}<small>${esc(a.what || "")}</small></div>${a.embed ? "" : '<span class="rs-ext">↗</span>'}</div>`).join("")).join("");
+    },
+    click(e, c) { const a = e.target.closest("[data-app]"); if (a) c.openApp(c.cfg.apps[+a.dataset.app]); },
+  };
+  viewKinds.terminals = {
+    id: "terminals", icon: ICON.term, title: "Terminals",
+    enabled: c => c.cfg.hosts.some(h => h.terminal || h.url),
+    badge: c => c.cfg.hosts.some(h => h.state === "running" || h.state === "up"),
+    render(el, c) {
+      const groups = [...new Set(c.cfg.hosts.map(h => h.group || ""))];
+      el.innerHTML = `<div class="rs-h">Terminals</div>` + groups.map(g => (g ? `<div class="rs-grp">${esc(g)}</div>` : "") +
+        c.cfg.hosts.filter(h => (h.group || "") === g).map(h => `<div class="rs-it" data-host="${esc(h.id)}"><span class="rs-st ${esc(h.state || "")}"></span>
+          <div class="t">${esc(h.name || h.id)}<small>${esc(h.state || "")}${h.terminal ? " · open tab" : " · new window"}</small></div>${h.terminal ? "" : '<span class="rs-ext">↗</span>'}</div>`).join("")).join("");
+    },
+    click(e, c) {
+      const x = e.target.closest("[data-host]"); if (!x) return;
+      const h = c.cfg.hosts.find(y => y.id === x.dataset.host);
+      if (!h.terminal) return window.open(h.url, "_blank", "noopener");
+      if (h.state && !["running", "up", "unknown"].includes(h.state)) return alert(`${h.id} is ${h.state}. Start it first.`);
+      c.openTab("term", {host: h.id});
+    },
+  };
+  viewKinds.files = {
+    id: "files", icon: ICON.files, title: "Files",
+    enabled: c => !!c.files && c.cfg.hosts.some(h => h.files),
+    render(el, c) {
+      const hs = c.cfg.hosts.filter(h => h.files);
+      if (!c.S.fsHost || !hs.some(h => h.id === c.S.fsHost)) c.S.fsHost = hs[0] && hs[0].id;
+      const host = c.S.fsHost, d = c._dir;
+      let body = `<div class="rs-pad">Loading…</div>`;
+      if (d && d.host === host) body = d.error ? `<div class="rs-pad">${esc(d.error)}</div>` :
+        `<div class="rs-crumb" title="${esc(d.path)}"><bdi>${esc(d.path)}</bdi></div>` + (d.parent ? `<div class="rs-it" data-fdir="${esc(d.parent)}"><div class="t">..</div></div>` : "") +
+        d.entries.filter(x => !x.name.startsWith(".")).map(x => { const p = d.path.replace(/\/$/, "") + "/" + x.name;
+          return x.dir ? `<div class="rs-it" data-fdir="${esc(p)}"><div class="t rs-fi">${ICON.folder}${esc(x.name)}</div></div>`
+                       : `<div class="rs-it" data-ffile="${esc(p)}"><div class="t rs-fi">${ICON.file}<span>${esc(x.name)}<small>${size(x.size)}</small></span></div></div>`; }).join("");
+      el.innerHTML = `<div class="rs-h">Files</div><div class="rs-chips">${hs.map(h => `<button class="rs-chip${h.id === host ? " on" : ""}" data-fhost="${esc(h.id)}">${esc(h.id)}</button>`).join("")}</div>${body}`;
+      if (!d || d.host !== host) { const h = hs.find(x => x.id === host); if (h) this.browse(c, c.S["path_" + h.id] || h.home || "~"); }
+    },
+    browse(c, path) {
+      const host = c.S.fsHost; c._dir = {host, path, entries: []};
+      c.files.list(host, path).then(j => { c._dir = {host, path: j.path, parent: j.parent, entries: j.entries}; c.S["path_" + host] = j.path; c.save(); c.refresh(); })
+        .catch(err => { c._dir = {host, path, error: err.message}; c.refresh(); });
+    },
+    click(e, c) {
+      const fh = e.target.closest("[data-fhost]"); if (fh) { c.S.fsHost = fh.dataset.fhost; c._dir = null; c.save(); c.refresh(); return; }
+      const fd = e.target.closest("[data-fdir]"); if (fd) { this.browse(c, fd.dataset.fdir); return; }
+      const ff = e.target.closest("[data-ffile]"); if (ff) { c.openTab(MEDIA.test(ff.dataset.ffile) ? "media" : "file", {host: c.S.fsHost, path: ff.dataset.ffile}); if (c.phone()) c.setList(false); }
+    },
+  };
+  const MEDIA = /\.(png|jpe?g|gif|webp|svg|mp4|webm|mov|mp3|wav|pdf)$/i;
+
+  /* ------------------------------------------------------------ built-in tab kinds */
+  tabKinds.term = {
+    icon: ICON.term,
+    create(t, c) {
+      const h = c.cfg.hosts.find(x => x.id === t.host);
+      if (!global.Terminal || !c.terminal) throw new Error("terminal tabs need xterm.js and a terminal adapter");
+      const n = 1 + c.root.querySelectorAll(`.rs-pane[data-host="${CSS.escape(t.host)}"]`).length;
+      t.el.dataset.host = t.host; t.label = n > 1 ? `${t.host} (${n})` : t.host; t.title = h ? h.name || h.id : t.host;
+      t.term = new global.Terminal({cursorBlink: true, fontSize: 13, fontFamily: "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace", theme: {background: "#101114"}, scrollback: 5000});
+      t.fitter = new global.FitAddon.FitAddon(); t.term.loadAddon(t.fitter); t.term.open(t.el);
+      this.connect(t, c);
+    },
+    connect(t, c) {
+      const conn = c.terminal.connect(t.host, t.term, {
+        open: () => { try { t.fitter.fit(); } catch (_) {} },
+        title: s => { t.title = s; },
+        close: () => { const b = document.createElement("button"); b.className = "rs-dead"; b.textContent = "Disconnected · reconnect";
+          b.onclick = () => { b.remove(); t.term.reset(); this.connect(t, c); }; t.el.appendChild(b); dispose(); },
+      });
+      const subs = [t.term.onData(conn.input), t.term.onBinary(conn.input), t.term.onResize(({cols, rows}) => conn.resize(cols, rows))];
+      const dispose = () => subs.forEach(s => s.dispose());
+      t.conn = conn;
+    },
+    show(t) { try { t.fitter.fit(); } catch (_) {} t.term.focus(); },
+    fit(t) { t.fitter.fit(); },
+    destroy(t) { try { t.conn.close(); } catch (_) {} t.term.dispose(); },
+  };
+  tabKinds.media = {
+    icon: ICON.media, key: o => o.host + ":" + o.path,
+    create(t, c) {
+      t.label = t.path.split("/").pop(); t.title = `${t.host}:${t.path}`; t.el.className = "rs-pane file";
+      const url = c.files.rawUrl(t.host, t.path);
+      const tag = /\.(mp4|webm|mov)$/i.test(t.path) ? `<video src="${esc(url)}" controls></video>` : /\.(mp3|wav)$/i.test(t.path) ? `<audio src="${esc(url)}" controls></audio>`
+        : /\.pdf$/i.test(t.path) ? `<a href="${esc(url)}" target="_blank" rel="noopener">Open PDF ↗</a>` : `<img src="${esc(url)}" alt="${esc(t.label)}">`;
+      t.el.innerHTML = `<div class="rs-ftool"><span class="rs-fpath"><bdi>${esc(t.title)}</bdi></span></div><div class="rs-fbody"><div class="rs-fprev media">${tag}</div></div>`;
+    },
+  };
+  tabKinds.file = {
+    icon: ICON.file, key: o => o.host + ":" + o.path, restore: t => ({host: t.host, path: t.path}),
+    async create(t, c) {
+      const j = await c.files.read(t.host, t.path);
+      Object.assign(t, {path: j.path, label: j.path.split("/").pop(), title: `${t.host}:${j.path}`, orig: j.text, sha: j.sha, mode: "edit"});
+      t.el.className = "rs-pane file";
+      t.el.innerHTML = `<div class="rs-ftool"><button data-mode="edit" class="on">Edit</button><button data-mode="preview">Preview</button><button data-mode="review">Review</button>
+        <span class="rs-fpath" title="${esc(t.title)}"><bdi>${esc(t.title)}</bdi></span><span class="rs-fmsg"></span><button class="save" disabled>Save</button></div>
+        <div class="rs-fbody"><div class="rs-fedit"></div><div class="rs-fprev" hidden></div><div class="rs-frev" hidden></div></div>`;
+      const onChange = text => { const d = text !== t.orig; if (d !== t.dirty) { t.dirty = d; t.el.querySelector(".save").disabled = !d; c.updateTab(); } };
+      t.ed = makeEditor(t.el.querySelector(".rs-fedit"), j.text, j.path, onChange, () => this.save(t, c));
+      t.el.querySelector(".rs-ftool").addEventListener("click", e => {
+        const m = e.target.closest("[data-mode]"); if (m) this.mode(t, m.dataset.mode, c);
+        if (e.target.closest(".save")) this.save(t, c);
+      });
+    },
+    show(t) { if (t.mode === "edit") t.ed.focus(); },
+    destroy(t) { t.ed.destroy(); },
+    mode(t, mode, c) {
+      t.mode = mode; const text = t.ed.get();
+      t.el.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+      t.el.querySelector(".rs-fedit").hidden = mode !== "edit";
+      const pv = t.el.querySelector(".rs-fprev"), rv = t.el.querySelector(".rs-frev");
+      pv.hidden = mode !== "preview"; rv.hidden = mode !== "review";
+      if (mode === "preview") pv.innerHTML = "", preview(pv, t.path, text);
+      if (mode === "review") review(rv, t.orig, text, () => { t.ed.set(t.orig); this.mode(t, "edit", c); });
+      c.updateTab();
+    },
+    async save(t, c) {
+      if (!t.dirty) return;
+      const msg = t.el.querySelector(".rs-fmsg"), text = t.ed.get(); msg.textContent = "Saving…";
+      try {
+        const j = await c.files.write(t.host, t.path, text, t.sha);
+        Object.assign(t, {orig: text, sha: j.sha, dirty: false}); t.el.querySelector(".save").disabled = true; msg.textContent = "Saved · old copy in .bak"; c.updateTab();
+        setTimeout(() => { if (msg.textContent.startsWith("Saved")) msg.textContent = ""; }, 4000);
+      } catch (err) {
+        msg.textContent = err.status === 409 ? "Changed on disk since you opened it. Copy your edits, then reopen." : "Save failed: " + err.message;
+      }
+    },
+  };
+
+  function makeEditor(el, text, path, onChange, onSave) {
+    const E = global.RSEditor;
+    if (E) {
+      const dark = matchMedia("(prefers-color-scheme:dark)").matches;
+      const ext = (path.split(".").pop() || "").toLowerCase(), L = E.langs[ext];
+      const view = new E.EditorView({parent: el, state: E.EditorState.create({doc: text, extensions: [
+        E.basicSetup, E.keymap.of([E.indentWithTab, {key: "Mod-s", preventDefault: true, run: () => { onSave(); return true; }}]),
+        ...(L ? [L()] : []), ...(dark ? [E.oneDark] : []),
+        E.EditorView.updateListener.of(u => { if (u.docChanged) onChange(u.state.doc.toString()); })]})});
+      return {get: () => view.state.doc.toString(), set: s => view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: s}}), focus: () => view.focus(), destroy: () => view.destroy()};
+    }
+    const ta = document.createElement("textarea"); ta.value = text; ta.spellcheck = false; el.appendChild(ta);
+    ta.addEventListener("input", () => onChange(ta.value));
+    ta.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); onSave(); } });
+    return {get: () => ta.value, set: s => { ta.value = s; onChange(s); }, focus: () => ta.focus(), destroy: () => ta.remove()};
+  }
+  function preview(pv, path, text) {
+    const ext = path.split(".").pop().toLowerCase(), E = global.RSEditor;
+    if (ext === "md" && E && E.marked) pv.innerHTML = `<div class="rs-md">${sanitize(E.marked.parse(text))}</div>`;
+    else if (ext === "html" || ext === "htm") { const f = document.createElement("iframe"); f.setAttribute("sandbox", ""); f.srcdoc = text; pv.appendChild(f); }
+    else if (ext === "json") { try { pv.innerHTML = `<pre>${esc(JSON.stringify(JSON.parse(text), null, 2))}</pre>`; } catch (e) { pv.innerHTML = `<pre>Invalid JSON: ${esc(e.message)}</pre>`; } }
+    else pv.innerHTML = `<div class="rs-pad">No preview for this file type. md, html, json, images and video have one.</div>`;
+  }
+  function review(rv, a, b, revert) {
+    const E = global.RSEditor;
+    const parts = E && E.diffLines ? E.diffLines(a, b) : (a === b ? [{value: a}] : [{removed: true, value: a}, {added: true, value: b}]);
+    const n = parts.filter(p => p.added || p.removed).length;
+    rv.innerHTML = `<div class="rs-rhead">${n ? `${n} change(s) since opened · <button data-revert="1">Revert all</button>` : "No changes"}</div><pre>` + parts.map(p => {
+      const cls = p.added ? "add" : p.removed ? "del" : "same", sign = p.added ? "+" : p.removed ? "-" : " ";
+      let lines = p.value.replace(/\n$/, "").split("\n"); if (cls === "same" && lines.length > 6) lines = [...lines.slice(0, 3), "…", ...lines.slice(-3)];
+      return lines.map(l => `<span class="${cls}">${sign} ${esc(l)}</span>`).join("\n"); }).join("\n") + "</pre>";
+    const r = rv.querySelector("[data-revert]"); if (r) r.onclick = revert;
+  }
+  function sanitize(h) {
+    const d = new DOMParser().parseFromString(h, "text/html");
+    d.querySelectorAll("script,iframe,object,embed,style,link,meta,form,base").forEach(n => n.remove());
+    d.querySelectorAll("*").forEach(n => [...n.attributes].forEach(a => { if (/^on/i.test(a.name) || /^\s*(javascript|data):/i.test(a.value)) n.removeAttribute(a.name); }));
+    return d.body.innerHTML;
+  }
+
+  /* embedded pages: call RailShell.embed() (or include the one-liner in SPEC.md) */
+  function embed() { if (global.top !== global.self) document.documentElement.classList.add("rs-embed"); }
+
+  global.RailShell = {
+    version: "0.1.0", mount, icons: ICON, embed, adapters: {httpFiles, ttydTerminal},
+    registerView: (id, v) => { viewKinds[id] = Object.assign({id}, v); },
+    registerTabKind: (id, k) => { tabKinds[id] = k; },
+  };
+})(window);
