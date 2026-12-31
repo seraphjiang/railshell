@@ -134,9 +134,9 @@
 </div>
 <div class="rs-frame" data-rs="frame">
   <nav class="rs-rail" data-rs="rail" aria-label="Views"></nav>
-  <aside class="rs-list"><div class="rs-list-in" data-rs="list"></div><div class="rs-lsplit" data-rs="lsplit" title="Drag to resize" role="separator" aria-orientation="vertical"></div></aside>
+  <aside class="rs-list"><div class="rs-list-in" data-rs="list"></div><div class="rs-lsplit" data-rs="lsplit" tabindex="0" title="Drag to resize (← → Shift Home End; Enter resets)" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuemin="180" aria-valuemax="480"></div></aside>
   <section class="rs-main"><iframe class="rs-page" data-rs="page" title="page"></iframe><div class="rs-marks" data-rs="marks" hidden></div><div class="rs-tip" data-rs="tip"></div></section>
-  <div class="rs-split" data-rs="split" title="Drag to resize" role="separator" aria-orientation="vertical"></div>
+  <div class="rs-split" data-rs="split" tabindex="0" title="Drag to resize (← → Shift Home End; Enter resets)" role="separator" aria-orientation="vertical" aria-label="Resize panel"></div>
   <aside class="rs-right" aria-label="Tabs"><div class="rs-tabs" data-rs="tabs" role="tablist"></div><div class="rs-panes" data-rs="panes"><div class="rs-empty" data-rs="empty">No open tabs.</div></div><div class="rs-newmenu" data-rs="newmenu" role="menu" hidden></div><button class="rs-ib rs-more" data-rs="more" title="Panel options" aria-label="Panel options" aria-haspopup="menu">${ICON.more}</button><div class="rs-newmenu" data-rs="moremenu" role="menu" hidden></div></aside>
 </div>`;
     const $ = k => root.querySelector(`[data-rs="${k}"]`);
@@ -187,11 +187,62 @@
       e.preventDefault(); frame.classList.add("dragging"); $("page").style.pointerEvents = "none";
       const left = $("lsplit").parentElement.getBoundingClientRect().left;
       const move = ev => { frame.style.setProperty("--rs-list-w", Math.round(Math.min(Math.max(ev.clientX - left, 180), 480)) + "px"); fitCur(); };
-      const up = () => { frame.classList.remove("dragging"); $("page").style.pointerEvents = ""; S.lw = frame.style.getPropertyValue("--rs-list-w"); save();
-        removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+      const up = () => {
+        frame.classList.remove("dragging"); $("page").style.pointerEvents = "";
+        S.lw = frame.style.getPropertyValue("--rs-list-w");
+        $("lsplit").setAttribute("aria-valuenow", parseInt(S.lw, 10));
+        save(); removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+      };
       addEventListener("pointermove", move); addEventListener("pointerup", up);
     });
-    $("lsplit").addEventListener("dblclick", () => { frame.style.removeProperty("--rs-list-w"); delete S.lw; save(); });
+    $("lsplit").addEventListener("dblclick", () => {
+      frame.style.removeProperty("--rs-list-w"); delete S.lw; save();
+      $("lsplit").removeAttribute("aria-valuenow");
+    });
+    /* list splitter keyboard: ← → (Shift = ×5), Home/End = min/max, Enter = reset */
+    (function() {
+      const L = $("lsplit"), LW_MIN = 180, LW_MAX = 480, LW_DEF = 232, STEP = 10, BIG = 50;
+      const getW = () => parseInt(frame.style.getPropertyValue("--rs-list-w") || LW_DEF, 10);
+      const setLW = w => {
+        w = Math.round(Math.min(Math.max(w, LW_MIN), LW_MAX));
+        frame.style.setProperty("--rs-list-w", w + "px");
+        L.setAttribute("aria-valuenow", w);
+        S.lw = w + "px"; save(); fitCur();
+      };
+      if (S.lw) L.setAttribute("aria-valuenow", getW());
+      L.addEventListener("keydown", e => {
+        const step = e.shiftKey ? BIG : STEP;
+        if      (e.key === "ArrowLeft")  { e.preventDefault(); setLW(getW() - step); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); setLW(getW() + step); }
+        else if (e.key === "Home")       { e.preventDefault(); setLW(LW_MIN); }
+        else if (e.key === "End")        { e.preventDefault(); setLW(LW_MAX); }
+        else if (e.key === "Enter")      { e.preventDefault(); frame.style.removeProperty("--rs-list-w"); delete S.lw; save(); L.removeAttribute("aria-valuenow"); fitCur(); }
+      });
+    })();
+    /* right-panel splitter keyboard: ← → Up/Down (Shift = ×5), Home/End, Enter = reset */
+    (function() {
+      const SP = $("split"), STEP = 20, BIG = 100;
+      SP.addEventListener("keydown", e => {
+        const d = ctx.dock(), fr = frame.getBoundingClientRect(), isH = d === "bottom";
+        const shrink = isH ? e.key === "ArrowUp" : e.key === "ArrowLeft";
+        const grow   = isH ? e.key === "ArrowDown" : e.key === "ArrowRight";
+        if (!shrink && !grow && e.key !== "Home" && e.key !== "End" && e.key !== "Enter") return;
+        e.preventDefault();
+        const step = e.shiftKey ? BIG : STEP;
+        if (isH) {
+          const cur = parseInt(frame.style.getPropertyValue("--rs-bottom-h") || Math.round(fr.height * .38), 10);
+          const nw = e.key === "Home" ? 120 : e.key === "End" ? Math.round(fr.height * .8) : e.key === "Enter" ? Math.round(fr.height * .38) : cur + (shrink ? -step : step);
+          frame.style.setProperty("--rs-bottom-h", Math.round(Math.min(Math.max(nw, 120), fr.height * .8)) + "px");
+          S.h = frame.style.getPropertyValue("--rs-bottom-h");
+        } else {
+          const cur = parseInt(frame.style.getPropertyValue("--rs-right-w") || Math.round(innerWidth * .46), 10);
+          const nw = e.key === "Home" ? 260 : e.key === "End" ? Math.round(innerWidth * .75) : e.key === "Enter" ? Math.round(innerWidth * .46) : cur + (shrink ? -step : step);
+          frame.style.setProperty("--rs-right-w", Math.round(Math.min(Math.max(nw, 260), innerWidth * .75)) + "px");
+          S.w = frame.style.getPropertyValue("--rs-right-w");
+        }
+        save(); fitCur();
+      });
+    })();
 
     /* status pills */
     ctx.setStatus = pills => { $("status").innerHTML = (pills || []).map(p => `<span class="rs-pill" title="${esc(p.title || "")}">${esc(p.text)}</span>`).join(" "); };
@@ -287,7 +338,17 @@
     const openNotes = on => { $("ncard").hidden = !on; $("bell").setAttribute("aria-expanded", on); if (on) { drawNotes(); $("nsearch").focus(); } };
     $("bell").addEventListener("click", e => { e.stopPropagation(); openNotes($("ncard").hidden); });
     $("nsearch").addEventListener("input", drawNotes);
-    $("ncard").addEventListener("keydown", e => { if (e.key === "Escape") openNotes(false); else if (e.key === "Enter" && e.target.matches(".rs-ni")) e.target.click(); });
+    $("ncard").addEventListener("keydown", e => {
+      if (e.key === "Escape") { openNotes(false); $("bell").focus(); }
+      else if (e.key === "Enter" && e.target.matches(".rs-ni")) e.target.click();
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const items = [...$("nlist").querySelectorAll(".rs-ni")];
+        if (!items.length) return;
+        const idx = items.indexOf(document.activeElement);
+        items[e.key === "ArrowDown" ? (idx < items.length - 1 ? idx + 1 : 0) : (idx > 0 ? idx - 1 : items.length - 1)].focus();
+      }
+    });
     $("ncard").addEventListener("click", e => {
       const a = e.target.closest("[data-nact]"); if (a) { a.dataset.nact === "read" ? ctx.notifications.markRead() : ctx.notifications.clear(); return; }
       const d = e.target.closest("[data-ndel]"); if (d) { e.stopPropagation(); ctx.notifications.remove(d.dataset.ndel); return; }

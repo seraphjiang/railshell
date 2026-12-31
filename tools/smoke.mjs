@@ -92,6 +92,25 @@ for (const scheme of ["dark", "light"]) {
   await page.click('[data-rs="bell"]'); await page.click('[data-nact="read"]');
   ok(await page.locator('[data-rs="badge"]').isHidden(), `${scheme}: mark all read`);
   await page.keyboard.press("Escape");
+  // notification arrow navigation
+  await page.click('[data-rs="bell"]'); await page.waitForTimeout(150);
+  await page.fill('[data-rs="nsearch"]', ""); await page.waitForTimeout(50);
+  const firstNi = await page.locator(".rs-ni").first();
+  await firstNi.focus();
+  await page.keyboard.press("ArrowDown"); await page.waitForTimeout(50);
+  ok(await page.evaluate(() => document.activeElement?.classList?.contains("rs-ni")), `${scheme}: arrow nav focuses next notification item`);
+  await page.keyboard.press("Escape"); await page.waitForTimeout(50);
+  ok(await page.locator('[data-rs="ncard"]').isHidden(), `${scheme}: Escape closes notification card`);
+  ok(await page.evaluate(() => document.activeElement?.dataset?.rs === "bell"), `${scheme}: Escape returns focus to bell`);
+  // list splitter keyboard
+  const lw0 = await page.evaluate(() => parseInt(getComputedStyle(document.querySelector(".rs-list-in")).width, 10));
+  await page.locator('[data-rs="lsplit"]').focus();
+  await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
+  const lw1 = await page.evaluate(() => parseInt(getComputedStyle(document.querySelector(".rs-list-in")).width, 10));
+  ok(lw1 > lw0 + 20, `${scheme}: lsplit ArrowRight widens list (${lw0} → ${lw1})`);
+  await page.keyboard.press("Enter");
+  const lw2 = await page.evaluate(() => parseInt(getComputedStyle(document.querySelector(".rs-list-in")).width, 10));
+  ok(Math.abs(lw2 - 232) < 5, `${scheme}: lsplit Enter resets to default (${lw2})`);
   // chat extension
   await page.click("[data-newtab]"); await page.click('[data-rs="newmenu"] .rs-mi:has-text("Chat")'); await page.waitForTimeout(150);
   await page.keyboard.type("hi there"); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
