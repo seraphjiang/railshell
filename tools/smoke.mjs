@@ -23,6 +23,8 @@ const ok = (c, m) => { if (!c) { errors.push(m); console.log("FAIL", m); } else 
 for (const scheme of ["dark", "light"]) {
   const page = await browser.newPage({viewport: {width: 1400, height: 820}, colorScheme: scheme});
   page.on("pageerror", e => errors.push(String(e)));
+  await page.addInitScript(() => { window.__tones = 0; const f = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () { window.__tones++; return f.call(this); }; });
   await page.goto(url);
   await page.waitForTimeout(400);
   ok(await page.locator(".rs-rail button").count() === 3, `${scheme}: 3 rail views`);
@@ -34,6 +36,10 @@ for (const scheme of ["dark", "light"]) {
   await page.keyboard.type("whoami\r");
   await page.waitForTimeout(200);
   ok((await page.locator(".rs-pane.on .xterm-rows").innerText()).includes("demo"), `${scheme}: terminal echoes`);
+  let tones = await page.evaluate(() => window.__tones);
+  await page.keyboard.type("bell\r");
+  await page.waitForTimeout(200);
+  ok(await page.evaluate(() => window.__tones) > tones, `${scheme}: terminal bell plays a sound`);
   // file edit / preview / review
   await page.click('[data-view="files"]');
   await page.waitForTimeout(200);
@@ -50,14 +56,22 @@ for (const scheme of ["dark", "light"]) {
   await page.screenshot({path: path.join(OUT, `shell-${scheme}.png`)});
   await page.click('.rs-pane.on [data-mode="edit"]');
   await page.click(".rs-pane.on .cm-content");
+  tones = await page.evaluate(() => window.__tones);
   await page.keyboard.press("Control+s");
   await page.waitForTimeout(200);
   ok(await page.locator(".rs-tab.on .rs-dirty").count() === 0, `${scheme}: Ctrl+S saves`);
+  ok(await page.evaluate(() => window.__tones) - tones === 3, `${scheme}: save plays the chime`);
   // smooth hide
   await page.keyboard.press("Control+b");
   await page.keyboard.press("Control+j");
   await page.waitForTimeout(400);
   ok(await page.locator(".rs-frame.nolist.noright").count() === 1, `${scheme}: Ctrl+B / Ctrl+J hide both panels`);
+  // mute via Ctrl+K
+  await page.click('[data-rs="cmd"]'); await page.keyboard.type("sound off"); await page.keyboard.press("Enter");
+  tones = await page.evaluate(() => window.__tones);
+  await page.click('[data-view="terminals"]'); await page.click('[data-host="box2"]'); await page.waitForTimeout(300);
+  ok(await page.evaluate(() => window.__tones) === tones, `${scheme}: Ctrl+K sound off mutes`);
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) { const s = JSON.parse(localStorage[key] || "{}"); if ("mute" in s) { delete s.mute; localStorage[key] = JSON.stringify(s); } } });
   await page.close();
 }
 const phone = await browser.newPage({viewport: {width: 390, height: 780}, colorScheme: "dark"});

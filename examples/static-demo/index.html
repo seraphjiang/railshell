@@ -45,12 +45,12 @@ const mockFiles = {
 const mockTerminal = {  // a tiny fake shell, so the tab shows something
   connect(host, term, on) {
     let line = ""; const prompt = () => term.write(`\r\n\x1b[32mdemo@${host}\x1b[0m:~$ `);
-    setTimeout(() => { on.open(); term.write(`Connected to ${host} (mock). Try: ls, date, whoami`); prompt(); }, 150);
+    setTimeout(() => { on.open(); term.write(`Connected to ${host} (mock). Try: ls, date, whoami, bell`); prompt(); }, 150);
     return {
       input(s) {
         for (const ch of s) {
           if (ch === "\r") { const c = line.trim(); line = "";
-            term.write("\r\n" + ({ls: "README.md  app.py  config.json  site/", whoami: "demo", date: new Date().toString()}[c] ?? (c ? `${c}: command not found` : "")));
+            term.write("\r\n" + ({ls: "README.md  app.py  config.json  site/", whoami: "demo", bell: "\x07ding", date: new Date().toString()}[c] ?? (c ? `${c}: command not found` : "")));
             prompt(); }
           else if (ch === "\x7f") { if (line) { line = line.slice(0, -1); term.write("\b \b"); } }
           else { line += ch; term.write(ch); }

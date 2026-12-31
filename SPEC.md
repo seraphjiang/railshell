@@ -131,7 +131,17 @@ RailShell.mount(element, {
   filesBase: "/api/fs", writeHeaders: {"X-Shell": "1"},
   commands: [{label, sub, run}],  // extra Ctrl+K entries
   storageKey, phoneWidth, sectionSelector,
+  sound: true, soundVolume: 0.3,  // UI sounds; false turns them off for good
+  sounds: {tabOpen: "blip", tabClose: "pop", saved: "chime", error: "pulse", bell: "ding", disconnect: "pop"},
 });
 ```
 
-Returns `{openTab, go, setStatus, setHosts, setApps, setList, setRight}`.
+Returns `{openTab, go, setStatus, setHosts, setApps, setList, setRight, sound, setMute}`.
+
+### Sounds
+
+Short Web Audio tones, no audio files: `chime`, `ding`, `blip`, `pop`, `pulse`.
+The shell plays them on events: tab open/close, file saved, save failed, terminal bell (`\a`), terminal disconnect.
+`cfg.sounds` maps each event to a sound name; map an event to `null` to keep it quiet.
+Users mute with **Ctrl+K → sound off** (kept in localStorage). Restored tabs at load stay silent.
+Call `shell.sound("saved")` or `RailShell.playSound("chime", 0.5)` from your own code.

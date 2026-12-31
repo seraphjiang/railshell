@@ -9,6 +9,32 @@
  */
 (function (global) {
   "use strict";
+  /* sounds: short Web Audio tones, no files. Each note is {freq Hz, start s, dur s, gain 0..1}. */
+  const SOUNDS = {
+    chime: [{freq: 1047, start: 0, dur: 0.30, gain: 1}, {freq: 1319, start: 0.15, dur: 0.35, gain: 1}, {freq: 1568, start: 0.30, dur: 0.40, gain: 0.85}],
+    ding:  [{freq: 1760, start: 0, dur: 0.45, gain: 1}],
+    blip:  [{freq: 880, start: 0, dur: 0.08, gain: 1}],
+    pop:   [{freq: 220, start: 0, dur: 0.12, gain: 0.9}],
+    pulse: [{freq: 660, start: 0, dur: 0.12, gain: 1}, {freq: 880, start: 0.15, dur: 0.12, gain: 1}, {freq: 660, start: 0.30, dur: 0.12, gain: 0.9}, {freq: 880, start: 0.45, dur: 0.12, gain: 0.9}],
+  };
+  let audio;
+  function playSound(name = "chime", volume = 0.5) {
+    const notes = SOUNDS[name]; const AC = global.AudioContext || global.webkitAudioContext;
+    if (!notes || !AC) return;
+    try {
+      audio = audio || new AC();
+      if (audio.state === "suspended") audio.resume();
+      const now = audio.currentTime;
+      for (const n of notes) {
+        const osc = audio.createOscillator(), amp = audio.createGain();
+        osc.type = "sine"; osc.frequency.value = n.freq;
+        const t0 = now + n.start, t1 = t0 + n.dur, peak = Math.max(0.0002, n.gain * volume);
+        amp.gain.setValueAtTime(0, t0); amp.gain.linearRampToValueAtTime(peak, t0 + 0.005); amp.gain.exponentialRampToValueAtTime(0.0001, t1);
+        osc.connect(amp).connect(audio.destination); osc.start(t0); osc.stop(t1 + 0.02);
+      }
+    } catch (_) { /* audio is optional */ }
+  }
+
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const enc = new TextEncoder(), dec = new TextDecoder();
   const size = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
@@ -65,6 +91,8 @@
     cfg = Object.assign({
       brand: "app", user: "", storageKey: "railshell", apps: [], hosts: [], views: ["apps", "terminals", "files"],
       home: null, status: [], writeHeaders: {"X-Shell": "1"}, phoneWidth: 760,
+      sound: true, soundVolume: 0.3,
+      sounds: {tabOpen: "blip", tabClose: "pop", saved: "chime", error: "pulse", bell: "ding", disconnect: "pop"},
     }, cfg);
     const files = cfg.files === undefined ? httpFiles(cfg.filesBase || "/api/fs", cfg.writeHeaders) : cfg.files;
     const terminal = cfg.terminal === undefined ? ttydTerminal(id => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/term/${encodeURIComponent(id)}`) : cfg.terminal;
@@ -91,6 +119,10 @@
     const $ = k => root.querySelector(`[data-rs="${k}"]`);
     const frame = $("frame");
     const ctx = {cfg, S, save, esc, size, files, terminal, phone, root, $};
+    /* ctx.sound("saved") plays the sound mapped to that event (or a raw sound name); muted by cfg.sound=false or the Ctrl+K toggle */
+    let booted = false;
+    ctx.sound = ev => { if (!booted || cfg.sound === false || S.mute) return; playSound((cfg.sounds || {})[ev] || ev, cfg.soundVolume); };
+    ctx.setMute = m => { S.mute = !!m; save(); };
 
     /* smooth hide: grid tracks animate; content fades */
     function setList(on) { frame.classList.toggle("nolist", !on); $("tList").setAttribute("aria-pressed", on); S.list = on; save(); }
@@ -164,6 +196,7 @@
       q = q.trim().toLowerCase();
       const all = [...cfg.apps.map(a => ({label: a.name, sub: a.group || "", run: () => ctx.openApp(a)})),
         ...cfg.hosts.filter(h => h.terminal).map(h => ({label: "terminal " + h.id, sub: h.state || "", run: () => ctx.openTab("term", {host: h.id})})),
+        ...(cfg.sound === false ? [] : [{label: S.mute ? "sound on" : "sound off", sub: "toggle UI sounds", run: () => { ctx.setMute(!S.mute); if (!S.mute) ctx.sound("tabOpen"); }}]),
         ...(cfg.commands || [])];
       hits = q ? all.filter(x => (x.label + " " + x.sub).toLowerCase().includes(q)).slice(0, 8) : []; hsel = 0; drawHits();
     }
@@ -208,7 +241,7 @@
       if (k.key) { const key = k.key(opts); const i = tabs.findIndex(t => t.kind === kind && t.key === key); if (i >= 0) { cur = i; setRight(true); drawTabs(); return tabs[i]; } }
       const el = document.createElement("div"); el.className = "rs-pane"; $("panes").appendChild(el);
       const t = Object.assign({kind, el, label: kind, title: kind, dirty: false, key: k.key ? k.key(opts) : null}, opts);
-      tabs.push(t); cur = tabs.length - 1; setRight(true);
+      tabs.push(t); cur = tabs.length - 1; setRight(true); ctx.sound("tabOpen");
       Promise.resolve(k.create(t, ctx)).then(() => { drawTabs(); persist(); }).catch(err => { ctx.closeTab(tabs.indexOf(t), true); alert(err.message || err); });
       drawTabs(); return t;
     };
@@ -216,7 +249,7 @@
       const t = tabs[i]; if (!t) return; const k = tabKinds[t.kind];
       if (!force && t.dirty && !confirm(`${t.label} has unsaved changes. Close anyway?`)) return;
       if (k.destroy) try { k.destroy(t, ctx); } catch (_) {}
-      t.el.remove(); tabs.splice(i, 1); cur = Math.min(cur, tabs.length - 1); drawTabs(); persist();
+      t.el.remove(); tabs.splice(i, 1); cur = Math.min(cur, tabs.length - 1); drawTabs(); persist(); if (!force) ctx.sound("tabClose");
     };
     ctx.updateTab = () => drawTabs();
     function persist() { S.open = tabs.filter(t => tabKinds[t.kind].restore).map(t => ({kind: t.kind, ...tabKinds[t.kind].restore(t)})); save(); }
@@ -225,8 +258,9 @@
     /* boot */
     rail(); list(); $("page").src = ctx.curHref;
     (S.open || []).forEach(o => { try { ctx.openTab(o.kind, o); } catch (_) {} });
+    booted = true;
     return {
-      openTab: ctx.openTab, go: ctx.go, setStatus: ctx.setStatus, setList, setRight,
+      openTab: ctx.openTab, go: ctx.go, setStatus: ctx.setStatus, setList, setRight, sound: ctx.sound, setMute: ctx.setMute,
       setHosts: hs => { cfg.hosts = hs; ctx.refresh(); drawTabs(); },
       setApps: as => { cfg.apps = as; ctx.refresh(); },
     };
@@ -306,10 +340,11 @@
       const conn = c.terminal.connect(t.host, t.term, {
         open: () => { try { t.fitter.fit(); } catch (_) {} },
         title: s => { t.title = s; },
-        close: () => { const b = document.createElement("button"); b.className = "rs-dead"; b.textContent = "Disconnected · reconnect";
+        close: () => { c.sound("disconnect"); const b = document.createElement("button"); b.className = "rs-dead"; b.textContent = "Disconnected · reconnect";
           b.onclick = () => { b.remove(); t.term.reset(); this.connect(t, c); }; t.el.appendChild(b); dispose(); },
       });
       const subs = [t.term.onData(conn.input), t.term.onBinary(conn.input), t.term.onResize(({cols, rows}) => conn.resize(cols, rows))];
+      if (t.term.onBell) subs.push(t.term.onBell(() => c.sound("bell")));
       const dispose = () => subs.forEach(s => s.dispose());
       t.conn = conn;
     },
@@ -360,9 +395,10 @@
       const msg = t.el.querySelector(".rs-fmsg"), text = t.ed.get(); msg.textContent = "Saving…";
       try {
         const j = await c.files.write(t.host, t.path, text, t.sha);
-        Object.assign(t, {orig: text, sha: j.sha, dirty: false}); t.el.querySelector(".save").disabled = true; msg.textContent = "Saved · old copy in .bak"; c.updateTab();
+        Object.assign(t, {orig: text, sha: j.sha, dirty: false}); t.el.querySelector(".save").disabled = true; msg.textContent = "Saved · old copy in .bak"; c.updateTab(); c.sound("saved");
         setTimeout(() => { if (msg.textContent.startsWith("Saved")) msg.textContent = ""; }, 4000);
       } catch (err) {
+        c.sound("error");
         msg.textContent = err.status === 409 ? "Changed on disk since you opened it. Copy your edits, then reopen." : "Save failed: " + err.message;
       }
     },
@@ -412,7 +448,7 @@
   function embed() { if (global.top !== global.self) document.documentElement.classList.add("rs-embed"); }
 
   global.RailShell = {
-    version: "0.1.0", mount, icons: ICON, embed, adapters: {httpFiles, ttydTerminal},
+    version: "0.1.0", mount, icons: ICON, embed, adapters: {httpFiles, ttydTerminal}, sounds: SOUNDS, playSound,
     registerView: (id, v) => { viewKinds[id] = Object.assign({id}, v); },
     registerTabKind: (id, k) => { tabKinds[id] = k; },
   };
