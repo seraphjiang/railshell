@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>railshell mockup v2 — Terminals and Apps</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+.s{font:13px/1.45 system-ui,sans-serif;color:var(--text);background:var(--bg);padding:8px}
+.bar{display:flex;gap:8px;align-items:center;background:var(--bg-elevated);border:1px solid var(--border);border-radius:8px;padding:6px 10px;margin-bottom:6px;flex-wrap:wrap}
+.logo{font-weight:700;color:var(--text-strong)}
+.cmd{flex:1;min-width:120px;background:var(--card);color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:3px 8px}
+.pill{background:var(--accent-subtle);color:var(--text-strong);border-radius:10px;padding:1px 8px;font-size:11px;white-space:nowrap}
+.pill.ok{background:var(--ok-subtle)}.pill.warn{background:var(--warn-subtle)}
+.body{display:grid;grid-template-columns:44px 210px 1fr;gap:6px;height:min(520px,80vh)}
+.p{background:var(--card);color:var(--card-fg);border:1px solid var(--border);border-radius:8px;overflow:auto;min-width:0}
+.rail{display:flex;flex-direction:column;gap:4px;padding:6px 4px;align-items:center}
+.rail button{width:34px;height:34px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--card-fg);cursor:pointer;font-size:16px}
+.rail button[aria-pressed=true]{background:var(--accent-subtle);border-color:var(--accent)}
+.h{font-weight:600;color:var(--text-strong);padding:8px 10px 4px;font-size:12px}
+.grp{padding:3px 10px;color:var(--muted);font-size:11px;letter-spacing:.04em}
+.it{padding:6px 10px;cursor:pointer;border-left:3px solid transparent;display:flex;gap:8px;align-items:flex-start}
+.it:hover{background:var(--bg-hover)}
+.it.on{background:var(--accent-subtle);border-left-color:var(--accent);color:var(--text-strong)}
+.it small{display:block;color:var(--muted);font-size:11px}
+.st{width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none}.up{background:var(--ok)}.down{background:var(--muted)}
+.main{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.main h3{margin:0;font-size:15px;color:var(--text-strong)}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.btn{background:var(--accent);color:var(--bg);border:0;border-radius:6px;padding:4px 12px;cursor:pointer;font:inherit}
+.btn2{background:var(--card);color:var(--card-fg);border:1px solid var(--border);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+.term{flex:1;background:var(--bg-elevated);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px;font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow:auto;min-height:150px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.card{background:var(--bg-elevated);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px;cursor:pointer}
+.card:hover{border-color:var(--accent)}.card b{display:block;color:var(--text-strong)}.card small{color:var(--muted);font-size:11px}
+.tag{font-size:10px;border-radius:8px;padding:0 6px;background:var(--accent-subtle);color:var(--text-strong)}
+.muted{color:var(--muted);font-size:12px}
+@media (max-width:640px){.body{grid-template-columns:44px 1fr}.body>.p:nth-child(2){display:none}}
+</style></head><body>
+<div class="nav">Mockups: <a href="v1-zones.html">v1 zones</a><a href="v2-terminals-apps.html">v2 terminals + apps</a><a href="v3-tabs.html">v3 tabs</a></div>
+<div class="s">
+ <div class="bar"><span class="logo">myapp</span><span class="cmd">⌘K search apps, hosts, commands…</span><span class="pill ok">2 hosts running</span><span class="pill">today $41.20</span><span class="pill warn">key expires in 5 d</span></div>
+ <div class="body"><div class="p rail" id="rail"></div><div class="p" id="list"></div><div class="p main" id="main"></div></div>
+</div>
+<script>
+const hosts=[
+ {id:"box1",n:"box1 · gpu-large",r:"region-a",up:1,cost:"$1.32/h",url:"term.example.com/box1"},
+ {id:"box2",n:"box2 · gpu-medium",r:"region-b",up:1,cost:"$1.62/h",url:"box2.example.com/term/"},
+ {id:"box3",n:"render-old",r:"region-a",up:0,cost:"stopped",url:""},
+ {id:"box4",n:"video-studio",r:"region-a",up:0,cost:"stopped",url:""}
+];
+const apps=[
+ ["LLM gateway","AI","Agents via one API","/"],["Usage","AI","Spend and calls","/usage"],["Evals","AI","Test sets","/evals"],
+ ["Budgets","Admin","Spend alerts","/admin/budgets"],["Bill check","Admin","Reconcile the bill","/admin/bill"],
+ ["Host control","Hosts","Start / stop / rebuild","/hosts"],["Image studio · box1","Media","Node-graph images","images.example.com"],
+ ["Quick images","Media","Simple UI","quick.example.com"],["Files","Hosts","Download outputs","/files"],
+ ["Model manager","Hosts","Download models","/models"],["box2 home","Hosts","Chat / API","box2.example.com"],["Agent console","AI","Agent on box2","box2.example.com/agent"]
+];
+let view="ssh",sel=0,on=null,filt="All";
+const $=id=>document.getElementById(id);
+function rail(){$("rail").innerHTML=[["ssh","🖥️","Terminals"],["apps","🧩","Apps"],["usage","📊","Usage"],["keys","🔑","Keys"]].map(([k,i,t])=>`<button title="${t}" aria-label="${t}" aria-pressed="${k===view}" data-v="${k}">${i}</button>`).join("");}
+function list(){
+ if(view==="ssh"){
+  const g=r=>hosts.map((h,j)=>[h,j]).filter(([h])=>h.r===r).map(([h,j])=>`<div class="it${j===sel?" on":""}" data-h="${j}"><span class="st ${h.up?"up":"down"}"></span><div>${h.n}<small>${h.cost}</small></div></div>`).join("");
+  $("list").innerHTML=`<div class="h">Terminals</div><div class="grp">region-a</div>${g("region-a")}<div class="grp">region-b</div>${g("region-b")}`;
+ } else if(view==="apps"){
+  const cats=["All",...new Set(apps.map(a=>a[1]))];
+  $("list").innerHTML=`<div class="h">Apps · ${apps.length}</div>`+cats.map(c=>`<div class="it${c===filt?" on":""}" data-c="${c}"><div>${c}<small>${c==="All"?apps.length:apps.filter(a=>a[1]===c).length} apps</small></div></div>`).join("");
+ } else $("list").innerHTML=`<div class="h">${view}</div><div class="muted" style="padding:10px">Same as v1</div>`;
+}
+function main(){
+ if(view==="ssh"){
+  const h=hosts[sel];
+  const btns=h.up?`<button class="btn" data-go="1">Log in here</button><button class="btn2">New window</button>`:`<button class="btn">Start</button><span class="muted">about 2 minutes</span>`;
+  const t=on===sel?`Connected to ${h.id} as dev (SSO: alice)\ndev@${h.id}:~$ nvidia-smi --query-gpu=name,memory.used --format=csv\n${h.id==="box2"?"GPU-B, 528 MiB":"GPU-A, 1204 MiB"}\ndev@${h.id}:~$ █`:`Click "Log in here" and the main area becomes the terminal.\nNo Linux password: one SSO login is enough.`;
+  $("main").innerHTML=`<div class="row"><h3>${h.n}</h3><span class="tag">${h.r}</span><span class="tag">${h.up?"running":"stopped"}</span></div><div class="row">${btns}<span class="muted">${h.url}</span></div><div class="term">${h.up?t:"Host is stopped."}</div>`;
+ } else if(view==="apps"){
+  const xs=apps.filter(a=>filt==="All"||a[1]===filt);
+  $("main").innerHTML=`<div class="row"><h3>All apps</h3><span class="muted">click a card to open</span></div><div class="grid">${xs.map(a=>`<div class="card"><b>${a[0]}</b><small>${a[2]}</small><br><span class="tag">${a[1]}</span> <small>${a[3]}</small></div>`).join("")}</div>`;
+ } else $("main").innerHTML=`<div class="muted">Same as v1</div>`;
+}
+function draw(){rail();list();main();}
+document.addEventListener("click",e=>{
+ const v=e.target.closest("[data-v]"),h=e.target.closest("[data-h]"),c=e.target.closest("[data-c]"),g=e.target.closest("[data-go]");
+ if(v){view=v.dataset.v;sel=0;on=null;draw();} else if(h){sel=+h.dataset.h;on=null;draw();} else if(c){filt=c.dataset.c;draw();} else if(g){on=sel;main();}
+});
+draw();
+</script></body></html>

@@ -1,0 +1,9 @@
+/* Shared defaults so the mockups run standalone. Same names the design used. */
+:root{color-scheme:dark;--bg:#0f1013;--text:#e7e7e5;--text-strong:#fff;--card:#17181c;--card-fg:#e7e7e5;--bg-elevated:#1c1d22;
+  --bg-hover:#22242a;--border:#2a2c32;--muted:#9a9fab;--muted-strong:#6b707c;--accent:#8aa6ff;--accent-subtle:#232b45;
+  --ok:#1f9d55;--ok-subtle:#173a28;--warn:#c9860a;--warn-subtle:#3a2e14;--danger-subtle:#3d1c1c}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f4f4f2;--text:#1b1d22;--text-strong:#000;--card:#fff;--card-fg:#1b1d22;
+  --bg-elevated:#f8f8f6;--bg-hover:#efefec;--border:#e1e1dc;--muted:#626875;--muted-strong:#8a8f99;--accent:#2f5bd3;--accent-subtle:#e7edfb;
+  --ok-subtle:#dcf3e5;--warn-subtle:#fbf0d9;--danger-subtle:#fbe0e0}}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+.nav{font:13px system-ui,sans-serif;padding:8px 12px;color:var(--muted)}.nav a{color:var(--accent);margin-right:12px}

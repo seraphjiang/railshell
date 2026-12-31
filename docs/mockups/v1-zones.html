@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>railshell mockup v1 — five zones</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+.s{font:13px/1.45 system-ui,sans-serif;color:var(--text);background:var(--bg);padding:8px}
+.bar{display:flex;gap:8px;align-items:center;background:var(--bg-elevated);border:1px solid var(--border);border-radius:8px;padding:6px 10px;margin-bottom:6px;flex-wrap:wrap}
+.bar .logo{font-weight:700;color:var(--text-strong)}
+.cmd{flex:1;min-width:120px;background:var(--card);color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:3px 8px}
+.pill{background:var(--accent-subtle);color:var(--text-strong);border-radius:10px;padding:1px 8px;font-size:11px;white-space:nowrap}
+.pill.ok{background:var(--ok-subtle)}.pill.warn{background:var(--warn-subtle)}
+.v{display:flex;gap:4px;margin-left:auto}
+.v button,.tabs button{background:var(--card);color:var(--card-fg);border:1px solid var(--border);border-radius:5px;padding:2px 8px;font:inherit;font-size:11px;cursor:pointer}
+.v button[aria-pressed=true],.tabs button[aria-pressed=true]{background:var(--accent-subtle);color:var(--text-strong);border-color:var(--accent)}
+.body{display:grid;grid-template-columns:44px 190px 1fr 1fr;gap:6px;height:min(480px,78vh)}
+.p{background:var(--card);color:var(--card-fg);border:1px solid var(--border);border-radius:8px;overflow:auto;min-width:0}
+.rail{display:flex;flex-direction:column;gap:4px;padding:6px 4px;align-items:center}
+.rail button{width:34px;height:34px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--card-fg);cursor:pointer;font-size:16px;position:relative}
+.rail button[aria-pressed=true]{background:var(--accent-subtle);border-color:var(--accent)}
+.dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.h{font-weight:600;color:var(--text-strong);padding:8px 10px 4px;font-size:12px}
+.grp{padding:3px 10px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.it{padding:6px 10px;cursor:pointer;border-left:3px solid transparent}
+.it:hover{background:var(--bg-hover)}
+.it.on{background:var(--accent-subtle);border-left-color:var(--accent);color:var(--text-strong)}
+.it small{display:block;color:var(--muted);font-size:11px}
+.more{padding:4px 10px;color:var(--muted);font-size:11px}
+.main{padding:10px 12px}.main h3{margin:0 0 6px;font-size:15px;color:var(--text-strong)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12px}.kv span:nth-child(odd){color:var(--muted)}
+.tabs{display:flex;gap:4px;padding:6px;border-bottom:1px solid var(--border)}
+.ins{padding:8px 10px;font-size:12px}
+pre{background:var(--bg-elevated);color:var(--text);padding:8px;border-radius:6px;font-size:11px;margin:0;white-space:pre-wrap}
+.bottom{display:none}
+.phone .body{grid-template-columns:1fr;height:auto;max-width:360px;margin:0 auto}
+.phone .rail,.phone .list,.phone .insp{display:none}
+.phone .bottom{display:flex;justify-content:space-around;max-width:360px;margin:6px auto 0;background:var(--bg-elevated);border:1px solid var(--border);border-radius:8px;padding:4px}
+.phone .bottom button{background:transparent;border:0;font-size:18px;cursor:pointer;color:var(--text)}
+.phone .bar{max-width:360px;margin:0 auto 6px}.phone .cmd,.phone .pill.x{display:none}
+.note{color:var(--muted);font-size:11px;margin-top:6px}
+</style></head><body>
+<div class="nav">Mockups: <a href="v1-zones.html">v1 zones</a><a href="v2-terminals-apps.html">v2 terminals + apps</a><a href="v3-tabs.html">v3 tabs</a></div>
+<div class="s" id="root">
+ <div class="bar">
+  <span class="logo">myapp</span><span class="cmd">⌘K search or run…</span>
+  <span class="pill ok">host box1 running</span><span class="pill x">today $41.20</span><span class="pill warn x">key: 5 d left</span><span class="pill x">alice</span>
+  <span class="v"><button id="vd" aria-pressed="true">Desktop</button><button id="vp" aria-pressed="false">Phone</button></span>
+ </div>
+ <div class="body">
+  <div class="p rail" id="rail"></div><div class="p list" id="list"></div><div class="p main" id="main"></div>
+  <div class="p insp"><div class="tabs" id="tabs"></div><div class="ins" id="ins"></div></div>
+ </div>
+ <div class="bottom" id="bottom"></div>
+ <div class="note">Click a rail icon to switch apps, a list item to switch items, a tab on the right. Toggle "Phone" for the small-screen layout.</div>
+</div>
+<script>
+const apps={
+ home:{i:"🏠",t:"Home",groups:[["Start",[["Install the CLI","mac / linux / win"],["Device login","/device"]]],["Models",[["model-default","default"],["model-large","heavy tasks"]]]]},
+ usage:{i:"📊",t:"Usage",dot:1,groups:[["Today",[["alice","$38.90 · 2.1k calls"],["ab-test-B","$2.30 · 210 calls"]]],["This month",[["Everyone","$4.4k"]]]]},
+ evals:{i:"🧪",t:"Evals",groups:[["Sets",[["single-step-v1","398 items"]]]],more:"more sets later"},
+ hosts:{i:"🖥️",t:"Hosts",dot:1,groups:[["region-a",[["box1 · gpu-large","running · $1.32/h"],["render-old","stopped"]]],["region-b",[["box2 · gpu-medium","running · $1.62/h"]]]]},
+ tools:{i:"🎨",t:"Tools",groups:[["box1",[["Image studio","images.example.com"],["Terminal","term.example.com"],["Files","/files"]]],["box2",[["Home","box2.example.com"],["Terminal","/term/"]]]]},
+ keys:{i:"🔑",t:"Keys",groups:[["Mine",[["device:alice","30 d · 5 d left"],["cli 7d","2 d left"]]]],more:"Show 6 expired"}
+};
+const tabsBy={home:["About","Commands"],usage:["Chart","Rows","Bill"],evals:["Preview","Download"],hosts:["Status","Logs","Cost"],tools:["Preview","Links"],keys:["Details","Revoke"]};
+let cur="hosts",sel=0,tab=0;
+const $=id=>document.getElementById(id);
+const items=()=>apps[cur].groups.flatMap(g=>g[1]);
+function draw(){
+ $("rail").innerHTML=Object.entries(apps).map(([k,a])=>`<button title="${a.t}" aria-label="${a.t}" aria-pressed="${k===cur}" data-a="${k}">${a.i}${a.dot?'<span class="dot"></span>':""}</button>`).join("");
+ $("bottom").innerHTML=Object.entries(apps).map(([k,a])=>`<button title="${a.t}" data-a="${k}">${a.i}</button>`).join("");
+ let n=0;$("list").innerHTML=`<div class="h">${apps[cur].t}</div>`+apps[cur].groups.map(g=>`<div class="grp">${g[0]}</div>`+g[1].map(it=>`<div class="it${n===sel?" on":""}" data-i="${n++}">${it[0]}<small>${it[1]}</small></div>`).join("")).join("")+(apps[cur].more?`<div class="more">› ${apps[cur].more}</div>`:"");
+ const it=items()[sel];
+ $("main").innerHTML=`<h3>${it[0]}</h3><div class="kv"><span>App</span><span>${apps[cur].t}</span><span>About</span><span>${it[1]}</span><span>Login</span><span>SSO · 8 h</span></div><p class="note">The app's own page goes here. Outside pages: same origin opens inside, other origins open a new window.</p>`;
+ const ts=tabsBy[cur];if(tab>=ts.length)tab=0;
+ $("tabs").innerHTML=ts.map((t,j)=>`<button aria-pressed="${j===tab}" data-t="${j}">${t}</button>`).join("");
+ $("ins").innerHTML=`<pre>${ts[tab]} · ${it[0]}\n—\nThis panel can be resized and hidden.\nOn a phone it becomes a drawer.</pre>`;
+}
+document.addEventListener("click",e=>{
+ const a=e.target.closest("[data-a]"),i=e.target.closest("[data-i]"),t=e.target.closest("[data-t]");
+ if(a){cur=a.dataset.a;sel=0;tab=0;draw();} else if(i){sel=+i.dataset.i;draw();} else if(t){tab=+t.dataset.t;draw();}
+});
+function view(p){$("root").classList.toggle("phone",p);$("vd").setAttribute("aria-pressed",!p);$("vp").setAttribute("aria-pressed",p);}
+$("vd").onclick=()=>view(false);$("vp").onclick=()=>view(true);
+draw();
+</script></body></html>
