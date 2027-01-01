@@ -172,6 +172,7 @@ const phone = await browser.newPage({viewport: {width: 390, height: 780}, colorS
 await phone.goto(url); await phone.waitForTimeout(400);
 const rail = await phone.locator(".rs-rail").boundingBox();
 ok(rail && rail.y > 700, "phone: rail moves to the bottom");
+ok(await phone.evaluate(() => { const f = document.querySelector(".rs-frame"); return !f.classList.contains("nolist") || getComputedStyle(document.querySelector(".rs-list")).boxShadow === "none"; }), "phone: closed drawer casts no shadow");
 await phone.screenshot({path: path.join(OUT, "shell-phone.png")});
 await browser.close(); srv.close();
 ok(errors.filter(e => !e.startsWith("FAIL")).length === 0, "no page errors " + errors.join(" | "));

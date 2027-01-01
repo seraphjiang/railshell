@@ -171,8 +171,8 @@
   .rs-frame,.rs-frame[data-dock]{grid-template-columns:0 0 minmax(0,1fr) 0 0;grid-template-rows:minmax(0,1fr);grid-template-areas:"rail list main split right"}
   .rs-rail{position:fixed;left:0;right:0;bottom:0;height:52px;flex-direction:row;justify-content:space-around;border-right:0;border-top:1px solid var(--rs-line);z-index:20}
   .rs-main{padding-bottom:52px}
-  .rs-list{position:fixed;left:0;top:43px;bottom:52px;width:80vw;max-width:300px;z-index:15;transform:translateX(-102%);transition:transform var(--rs-dur) var(--rs-ease);box-shadow:8px 0 24px rgb(0 0 0/.2)}
-  .rs-frame:not(.nolist) .rs-list{transform:none}
+  .rs-list{position:fixed;left:0;top:43px;bottom:52px;width:80vw;max-width:300px;z-index:15;transform:translateX(-102%);transition:transform var(--rs-dur) var(--rs-ease)}
+  .rs-frame:not(.nolist) .rs-list{transform:none;box-shadow:8px 0 24px rgb(0 0 0/.2)}
   .rs-list-in{width:100%}
   .rs-right{position:fixed;inset:43px 0 52px 0;z-index:16;transform:translateY(102%);transition:transform var(--rs-dur) var(--rs-ease)}
   .rs-frame:not(.noright) .rs-right{transform:none}
